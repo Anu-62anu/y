@@ -34,25 +34,63 @@
 // }
 
 
-import { NextResponse } from 'next/server';
-import { createLookerSDK } from '../../utils'; // Make sure the path is correct
+// import { NextResponse } from 'next/server';
+// import { createLookerSDK } from '../../utils'; // Make sure the path is correct
 
-export async function GET() {
+// export async function GET() {
+//   try {
+//     // Initialize the Looker SDK
+//     const sdk = await createLookerSDK();
+//     console.log('Looker SDK Initialized:', sdk);
+
+//     // Fetch all looks from Looker API
+//     const looks = await sdk.ok(sdk.all_looks());
+//     console.log('Fetched Looks:', looks); // Log the fetched looks
+
+//     // Return looks as a JSON response
+//     return NextResponse.json({ data: looks });
+//   } catch (error) {
+//     console.error('Error fetching Looks:', error);
+
+//     // If error occurs, return a JSON response with the error details
+//     return NextResponse.json({ error: 'Failed to fetch Looks', details: error instanceof Error ? error.message : 'Unknown error' }, { status: 500 });
+//   }
+// }
+
+import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
+import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
+
+/**
+ * Custom configuration reader for Looker SDK
+ */
+class CustomConfigReader extends NodeSettings {
+  constructor(settings: IApiSettings) {
+    super('', settings);
+  }
+
+  readConfig(): IApiSection {
+    return {
+      client_id: 'CRW4K2tTnY5NKNxQc9Cb',
+      client_secret: 'G4k5hjMggDT6TdC3V5W66xSj',
+    };
+  }
+}
+
+// Initialize the Looker SDK
+export const sdk = LookerNodeSDK.init40(
+  new CustomConfigReader({
+    base_url: 'https://lookerdev.northwell.edu',
+  } as IApiSettings)
+);
+
+
+// ✅ Ensure authentication before use
+async function authenticate() {
   try {
-    // Initialize the Looker SDK
-    const sdk = await createLookerSDK();
-    console.log('Looker SDK Initialized:', sdk);
-
-    // Fetch all looks from Looker API
-    const looks = await sdk.ok(sdk.all_looks());
-    console.log('Fetched Looks:', looks); // Log the fetched looks
-
-    // Return looks as a JSON response
-    return NextResponse.json({ data: looks });
+    await sdk.authSession.login();
+    console.log("Looker SDK authenticated successfully!");
+    console.log("Access Token:", sdk.authSession.getToken());
   } catch (error) {
-    console.error('Error fetching Looks:', error);
-
-    // If error occurs, return a JSON response with the error details
-    return NextResponse.json({ error: 'Failed to fetch Looks', details: error instanceof Error ? error.message : 'Unknown error' }, { status: 500 });
+    console.error("Authentication failed:", error);
   }
 }
