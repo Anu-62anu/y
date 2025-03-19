@@ -48,9 +48,8 @@
 
 
 // page.tsx
-'use client';
-import { sdk } from '../api/looker/route';
-import { useEffect, useState } from 'react';
+"use client";
+import { useEffect, useState } from "react";
 
 export default function DashboardPage() {
   const [dashboardData, setDashboardData] = useState<any>(null);
@@ -60,29 +59,50 @@ export default function DashboardPage() {
     async function fetchDashboard() {
       try {
         console.log("Fetching dashboard...");
-        
-        // ✅ Ensure SDK is authenticated
-        await sdk.authSession.login();
 
-        // 🔹 Fetch Looker dashboard by ID (replace '1' with actual ID)
-        const dashboard = await sdk.ok(sdk.dashboard('1', 'all'));
-        
-        setDashboardData(dashboard);
+        // 🔹 Fetch dashboard data from API
+        // const res = await fetch("/api/looker");
+        const res = await fetch("/api/looker?id=1");
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || "Failed to fetch dashboard");
+
+        setDashboardData(data);
       } catch (err) {
-        console.error('Error fetching dashboard:', err);
-        setError('Failed to load dashboard');
+        console.error("Error fetching dashboard:", err);
+        setError("Failed to load dashboard");
       }
     }
 
     fetchDashboard();
   }, []);
 
-  return (
+//   return (
+//     <div>
+//       <h1>Looker Dashboard</h1>
+//       {error && <p style={{ color: "red" }}>{error}</p>}
+//       {dashboardData ? (
+//         <pre>{JSON.stringify(dashboardData, null, 2)}</pre>
+//       ) : (
+//         <p>Loading...</p>
+//       )}
+//     </div>
+//   );
+return (
     <div>
       <h1>Looker Dashboard</h1>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {error && <p style={{ color: "red" }}>{error}</p>}
+
       {dashboardData ? (
-        <pre>{JSON.stringify(dashboardData, null, 2)}</pre>
+        <div>
+          <h2>{dashboardData.title}</h2>
+          <iframe
+            src={`https://lookerdev.northwell.edu/embed/dashboards/1`}
+            width="100%"
+            height="800px"
+            style={{ border: "none" }}
+          ></iframe>
+        </div>
       ) : (
         <p>Loading...</p>
       )}
