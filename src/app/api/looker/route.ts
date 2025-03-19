@@ -59,6 +59,7 @@
 
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
+import { NextResponse } from 'next/server';
 
 /**
  * Custom configuration reader for Looker SDK
@@ -92,5 +93,46 @@ async function authenticate() {
     console.log("Access Token:", sdk.authSession.getToken());
   } catch (error) {
     console.error("Authentication failed:", error);
+  }
+}
+
+
+// export async function GET(request: Request) {
+//   try {
+//     // 🔹 Authenticate Looker SDK
+//     await sdk.authSession.login();
+//     console.log("Authenticated with Looker");
+
+//     // 🖥️ Fetch Looker dashboard (ID: 1)
+//     // const dashboard = await sdk.ok(sdk.dashboard("1", "all"));
+//     const dashboard = await sdk.ok(sdk.all_dashboards("id,title"));
+
+//     return NextResponse.json(dashboard);
+//   } catch (error) {
+//     console.error("Error fetching dashboard:", error);
+//     return NextResponse.json({ error: "Failed to load dashboard" }, { status: 500 });
+//   }
+// }
+
+
+export async function GET() {
+  try {
+    // Authenticate SDK
+    await sdk.authSession.login();
+    console.log("✅ Looker SDK authenticated");
+
+    // Fetch ALL dashboards
+    const dashboards = await sdk.ok(sdk.dashboard("1","title"));
+    console.log("✅ Dashboards:", dashboards);
+
+    // if (!dashboards || dashboards.length === 0) {
+    //   console.warn("⚠️ No dashboards found.");
+    //   return NextResponse.json({ error: "No dashboards found" }, { status: 404 });
+    // }
+
+    return NextResponse.json(dashboards);
+  } catch (error) {
+    console.error("❌ Error fetching dashboards:", error);
+    return NextResponse.json({ error: "Failed to load dashboards" }, { status: 500 });
   }
 }
