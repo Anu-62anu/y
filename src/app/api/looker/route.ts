@@ -1,69 +1,8 @@
-// import { NextApiRequest, NextApiResponse } from 'next';
-// import { createLookerSDK } from '../../utils'; // Ensure this is the correct import 
-
-// import { NextResponse } from 'next/server';
-
-// // Named export for the GET method
-// export async function GET(req: NextApiRequest, res: NextApiResponse) {
-//   try {
-//     // Initialize Looker SDK
-//     const sdk = await createLookerSDK();
-    
-//     // Log the SDK instance to confirm initialization
-//     console.log('Looker SDK Initialized:', sdk); 
-
-//     // Optionally, log the Looker API version and base URL
-//     console.log('Looker API Version:', sdk.versions);
-//     // console.log('Looker Base URL:', sdk.base_url);
-
-//     // Fetch all looks from Looker API (this is just for testing)
-//     const looks = await sdk.ok(sdk.all_looks()); 
-//     console.log('Fetched Looks:', looks); // Log the fetched data
-
-//     // Send back the fetched looks as JSON
-//     res.status(200).json({ data: looks });
-//   } catch (error: unknown) {
-//     if (error instanceof Error) {
-//       console.error('Error fetching Looks:', error.message); 
-//       res.status(500).json({ error: 'Failed to fetch Looks', details: error.message });
-//     } else {
-//       console.error('Unexpected error:', error); 
-//       res.status(500).json({ error: 'Unexpected error occurred' });
-//     }
-//   }
-// }
-
-
-// import { NextResponse } from 'next/server';
-// import { createLookerSDK } from '../../utils'; // Make sure the path is correct
-
-// export async function GET() {
-//   try {
-//     // Initialize the Looker SDK
-//     const sdk = await createLookerSDK();
-//     console.log('Looker SDK Initialized:', sdk);
-
-//     // Fetch all looks from Looker API
-//     const looks = await sdk.ok(sdk.all_looks());
-//     console.log('Fetched Looks:', looks); // Log the fetched looks
-
-//     // Return looks as a JSON response
-//     return NextResponse.json({ data: looks });
-//   } catch (error) {
-//     console.error('Error fetching Looks:', error);
-
-//     // If error occurs, return a JSON response with the error details
-//     return NextResponse.json({ error: 'Failed to fetch Looks', details: error instanceof Error ? error.message : 'Unknown error' }, { status: 500 });
-//   }
-// }
-
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
 
-/**
- * Custom configuration reader for Looker SDK
- */
+// Custom Configuration for Looker SDK
 class CustomConfigReader extends NodeSettings {
   constructor(settings: IApiSettings) {
     super('', settings);
@@ -77,62 +16,118 @@ class CustomConfigReader extends NodeSettings {
   }
 }
 
-// Initialize the Looker SDK
+// Initialize Looker SDK
 export const sdk = LookerNodeSDK.init40(
-  new CustomConfigReader({
-    base_url: 'https://lookerdev.northwell.edu',
-  } as IApiSettings)
-);
-
-
-// ✅ Ensure authentication before use
+    new CustomConfigReader({
+      base_url: 'https://lookerdev.northwell.edu',
+      verify_ssl: false, // Optional: Disable SSL verification if needed
+      timeout: 60,
+    } as IApiSettings)
+  );
+// Authenticate before making API calls
 async function authenticate() {
-  try {
-    await sdk.authSession.login();
-    console.log("Looker SDK authenticated successfully!");
-    console.log("Access Token:", sdk.authSession.getToken());
-  } catch (error) {
-    console.error("Authentication failed:", error);
+    try {
+      const session = await sdk.authSession.login();
+      console.log("Looker SDK authenticated successfully!");
+    //   return session;
+    } catch (error) {
+      console.error("Looker Authentication Failed:", error);
+      throw error; // Stop execution if authentication fails
+    }
   }
-}
 
 
-// export async function GET(request: Request) {
-//   try {
-//     // 🔹 Authenticate Looker SDK
-//     await sdk.authSession.login();
-//     console.log("Authenticated with Looker");
+  import { IWriteQuery } from '@looker/sdk'; // Import IWriteQuery
+  
+  export async function POST(request: Request) {
+    try {
+      console.log("📌 Incoming API Request");
+      const { qid } = await request.json(); // Extract Query ID
+  
+      if (!qid) {
+        console.error("❌ Missing QID");
+        return NextResponse.json({ error: "Query ID is required" }, { status: 400 });
+      }
+  
+      console.log(`🔍 Fetching Query Details for QID: ${qid}`);
+  
+      // Step 1: Authenticate Looker SDK
+      await authenticate();
+  
+      // Step 2: Fetch Original Query Details
+      const queryDetails = await sdk.ok(
+        sdk.query(qid, "id,fields,model,view,filter_config")
+      );
+      console.log(" Original Query Details Fetched:", queryDetails);
+  
+      // Step 3: Validate Query Fields
+      if (!queryDetails.fields || queryDetails.fields.length === 0) {
+        console.error("❌ Query fields are missing or empty");
+        return NextResponse.json({ error: "Query fields are missing or empty" }, { status: 400 });
+      }
+  
 
-//     // 🖥️ Fetch Looker dashboard (ID: 1)
-//     // const dashboard = await sdk.ok(sdk.dashboard("1", "all"));
-//     const dashboard = await sdk.ok(sdk.all_dashboards("id,title"));
-
-//     return NextResponse.json(dashboard);
-//   } catch (error) {
-//     console.error("Error fetching dashboard:", error);
-//     return NextResponse.json({ error: "Failed to load dashboard" }, { status: 500 });
-//   }
-// }
-
-
-export async function GET() {
-  try {
-    // Authenticate SDK
-    await sdk.authSession.login();
-    console.log("✅ Looker SDK authenticated");
-
-    // Fetch ALL dashboards
-    const dashboards = await sdk.ok(sdk.dashboard("1","title"));
-    console.log("✅ Dashboards:", dashboards);
-
-    // if (!dashboards || dashboards.length === 0) {
-    //   console.warn("⚠️ No dashboards found.");
-    //   return NextResponse.json({ error: "No dashboards found" }, { status: 404 });
-    // }
-
-    return NextResponse.json(dashboards);
-  } catch (error) {
-    console.error("❌ Error fetching dashboards:", error);
-    return NextResponse.json({ error: "Failed to load dashboards" }, { status: 500 });
+    // Step 4: Transform Filters
+const filters = Object.entries(queryDetails.filter_config || {}).reduce((acc, [key, value]) => {
+    // Define the type of `value`
+    const filterType = value[0]?.type; // e.g., "!null", ">="
+    
+    // Ensure `values` is properly typed
+    const filterValues = (value[0]?.values || [])
+      .filter((v: { constant: any }) => v.constant !== undefined) // Filter out undefined constants
+      .map((v: { constant: any }) => String(v.constant)); // Convert constants to strings
+  
+    if (filterType && filterValues.length > 0) {
+      acc[key] = `${filterType}${filterValues.join(",")}`; // Remove the colon here
+    }
+  
+    return acc;
+  }, {} as Record<string, string>);
+  
+      // Prepare New Query Payload
+      const fields = queryDetails.fields.slice(0, 4); // Keep only the first 4 fields
+  
+      const newQueryPayload: Partial<IWriteQuery> = {
+        model: queryDetails.model,
+        view: queryDetails.view,
+        fields: fields, // Include only the first 4 fields
+        filters: filters, // Properly serialized filters
+        limit: "500", // Convert limit to a string
+        sorts: [], // Optional: Specify sorting order
+        
+      };
+      console.log(" Creating New Query with Payload:", JSON.stringify(newQueryPayload, null, 2));
+  
+      // Step 4: Create the New Query
+      const newQueryResponse = await sdk.ok(sdk.create_query(newQueryPayload));
+      console.log("New Query Created:", newQueryResponse);
+  
+      // Step 5: Validate New Query ID
+      if (!newQueryResponse.id) {
+        console.error(" New Query ID is missing");
+        return NextResponse.json({ error: "Failed to create query" }, { status: 500 });
+      }
+  
+      // Step 6: Run the Query
+      const resultFormat = "json"; // Results will be returned in JSON format
+      const queryResults = await sdk.ok(
+        sdk.run_query({
+          query_id: newQueryResponse.id!, // Non-null assertion
+          result_format: resultFormat,
+        })
+      );
+      console.log(" Query Results Fetched:", queryResults);
+  
+      // Return the query results as JSON
+      return NextResponse.json(queryResults);
+    } catch (error) {
+      console.error("Error running Query:",  error);
+      console.error("Validation Errors:", error || "No details available");
+  
+      // Ensure the error response is always valid JSON
+      return NextResponse.json(
+        { error: error || "Failed to run Query" },
+        { status: 500 }
+      );
+    }
   }
-}
