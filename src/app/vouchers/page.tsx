@@ -1,110 +1,70 @@
-// 'use client';
-// // src/app/vouchers/page.tsx
-// import { useEffect, useState } from 'react';
-
-// export default function VouchersPage() {
-//   const [looks, setLooks] = useState<any>(null);
-//   const [error, setError] = useState<string | null>(null);
-
-//   // Fetch data from the /api/looker route
-//   useEffect(() => {
-//     async function fetchLooks() {
-//       try {
-//         const response = await fetch('/api/looker'); // This hits the route.ts API endpoint
-//         if (response.ok) {
-//           const data = await response.json();
-//           setLooks(data.data); // Set the fetched looks data
-//         } else {
-//           setError('Failed to fetch Looks');
-//         }
-//       } catch (error) {
-//         setError('Error fetching Looks');
-//         console.error(error);
-//       }
-//     }
-
-//     fetchLooks(); // Call the function when the component mounts
-//   }, []);
-
-//   return (
-//     <div>
-//       <h1>Vouchers Page</h1>
-
-//       {/* Display error if there was one */}
-//       {error && <p style={{ color: 'red' }}>{error}</p>}
-
-//       {/* If looks data is available, display it */}
-//       {looks ? (
-//         <div>
-//           <h2>Looks Data</h2>
-//           <pre>{JSON.stringify(looks, null, 2)}</pre>
-//         </div>
-//       ) : (
-//         <p>Loading data...</p> // Show loading message while waiting for the API response
-//       )}
-//     </div>
-//   );
-// }
-
-
-// page.tsx
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 export default function DashboardPage() {
-  const [dashboardData, setDashboardData] = useState<any>(null);
+  const [look, setLook] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchDashboard() {
+  async function createLook() {
+    try {
+      console.log("🔄 Creating Look...");
+
+      const res = await fetch("/api/looker/createLook/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qid: "Eaul1USSOwzTyCHi1de3dY" }), // Use correct QID
+      });
+
+      console.log("🔹 Fetch request sent to API...");
+
+      // Check if response is valid JSON
+      const text = await res.text();
       try {
-        console.log("Fetching dashboard...");
-
-        // 🔹 Fetch dashboard data from API
-        // const res = await fetch("/api/looker");
-        const res = await fetch("/api/looker?id=1");
-        const data = await res.json();
-
-        if (!res.ok) throw new Error(data.error || "Failed to fetch dashboard");
-
-        setDashboardData(data);
-      } catch (err) {
-        console.error("Error fetching dashboard:", err);
-        setError("Failed to load dashboard");
+        const data = JSON.parse(text);
+        if (!res.ok) throw new Error(data.error || "Failed to create Look");
+        setLook(data);
+        console.log("Look Created Successfully:", data);
+      } catch (jsonError) {
+        console.error("API did not return JSON:", text);
+        throw new Error("Unexpected response from server");
       }
+    } catch (err) {
+      console.error("Error Creating Look:", err);
+      setError("Failed to create Look");
     }
+  }
 
-    fetchDashboard();
-  }, []);
-
-//   return (
-//     <div>
-//       <h1>Looker Dashboard</h1>
-//       {error && <p style={{ color: "red" }}>{error}</p>}
-//       {dashboardData ? (
-//         <pre>{JSON.stringify(dashboardData, null, 2)}</pre>
-//       ) : (
-//         <p>Loading...</p>
-//       )}
-//     </div>
-//   );
-return (
+  return (
     <div>
       <h1>Looker Dashboard</h1>
       {error && <p style={{ color: "red" }}>{error}</p>}
 
-      {dashboardData ? (
+      <button
+        onClick={createLook}
+        style={{
+          display: "block",
+          border: "2px solid #000",
+          padding: "10px 15px",
+          borderRadius: "5px",
+          backgroundColor: "#fff",
+          cursor: "pointer",
+          fontWeight: "bold",
+        }}
+      >
+        Create Look
+      </button>
+
+      {/* Display Look Data */}
+      {look && (
         <div>
-          <h2>{dashboardData.title}</h2>
+          <h2>Look Created: {look.title}</h2>
           <iframe
-            src={`https://lookerdev.northwell.edu/embed/dashboards/1`}
+            src={`https://lookerdev.northwell.edu/embed/looks/${look.id}`}
             width="100%"
             height="800px"
             style={{ border: "none" }}
           ></iframe>
         </div>
-      ) : (
-        <p>Loading...</p>
       )}
     </div>
   );
