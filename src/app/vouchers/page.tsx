@@ -2,12 +2,20 @@
 
 import { useState, useEffect } from "react";
 
+interface DataRow {
+    [key: string]: any;
+    id: string;
+    desc60: string;
+}
+
 export default function VoucherPage() {
-    const [data, setData] = useState<any[] | null>(null);
+    const [data, setData] = useState<DataRow[] | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
     const [rowLimit, setRowLimit] = useState<number>(10);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [selectedDesc60, setSelectedDesc60] = useState<string[]>([]);
 
     const fetchData = async () => {
         setLoading(true);
@@ -27,7 +35,7 @@ export default function VoucherPage() {
 
             const result = await response.json();
             setData(result.data);
-        } catch (error: any) {
+        } catch (error) {
             console.error("❌ Error fetching data:", error);
             setError("Failed to fetch data");
         } finally {
@@ -37,12 +45,32 @@ export default function VoucherPage() {
 
     useEffect(() => {
         fetchData();
-    }, [rowLimit, selectedColumns]);
+    }, [rowLimit, selectedColumns, selectedIds, selectedDesc60]);
 
     const toggleColumn = (column: string) => {
         setSelectedColumns(prev =>
             prev.includes(column) ? prev.filter(c => c !== column) : [...prev, column]
         );
+    };
+
+    const toggleFilter = (value: string, filterSetter: React.Dispatch<React.SetStateAction<string[]>>, selectedValues: string[]) => {
+        filterSetter(prev =>
+            prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]
+        );
+    };
+
+    const getUniqueCounts = (key: keyof DataRow) => {
+        if (!data) return [];
+        const countMap = new Map<string, number>();
+
+        data.forEach((item) => {
+            const value = item[key];
+            if (value) {
+                countMap.set(value, (countMap.get(value) || 0) + 1);
+            }
+        });
+
+        return Array.from(countMap.entries()).map(([value, count]) => ({ value, count }));
     };
 
     return (
@@ -69,6 +97,32 @@ export default function VoucherPage() {
                         {column}
                     </label>
                 ))}
+
+                {/* ID Filter */}
+                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by ID:</h3>
+                {getUniqueCounts("id").map(({ value, count }) => (
+                    <label key={value} className="flex items-center gap-2">
+                        <input
+                            type="checkbox"
+                            checked={selectedIds.includes(value)}
+                            onChange={() => toggleFilter(value, setSelectedIds, selectedIds)}
+                        />
+                        {value} ({count})
+                    </label>
+                ))}
+
+                {/* desc60 Filter */}
+                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Desc60:</h3>
+                {getUniqueCounts("desc60").map(({ value, count }) => (
+                    <label key={value} className="flex items-center gap-2">
+                        <input
+                            type="checkbox"
+                            checked={selectedDesc60.includes(value)}
+                            onChange={() => toggleFilter(value, setSelectedDesc60, selectedDesc60)}
+                        />
+                        {value} ({count})
+                    </label>
+                ))}
             </div>
 
             {/* Table */}
@@ -91,7 +145,10 @@ export default function VoucherPage() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {data.slice(0, rowLimit).map((row, rowIndex) => (
+                                {data.filter(row =>
+                                    (selectedIds.length === 0 || selectedIds.includes(row.id)) &&
+                                    (selectedDesc60.length === 0 || selectedDesc60.includes(row.desc60))
+                                ).slice(0, rowLimit).map((row, rowIndex) => (
                                     <tr key={rowIndex} className="border border-gray-300">
                                         <td className="border border-gray-300 px-4 py-2">{rowIndex + 1}</td>
                                         {selectedColumns.map((col, colIndex) => (
