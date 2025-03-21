@@ -1,71 +1,79 @@
-"use client";
+"use client"; // Ensure this is at the top
+
 import { useState } from "react";
 
-export default function DashboardPage() {
-  const [look, setLook] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+export default function VoucherPage() {
+    const [data, setData] = useState<any[] | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
-  async function createLook() {
-    try {
-      console.log("🔄 Creating Look...");
+    const fetchData = async () => {
+        setLoading(true);
+        setError(null);
 
-      const res = await fetch("/api/looker/createLook/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ qid: "Eaul1USSOwzTyCHi1de3dY" }), // Use correct QID
-      });
+        try {
+            const response = await fetch('/api/looker/createLook', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ qid: "Eaul1USSOwzTyCHi1de3dY" })
+            });
 
-      console.log("🔹 Fetch request sent to API...");
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || "Unknown error");
+            }
 
-      // Check if response is valid JSON
-      const text = await res.text();
-      try {
-        const data = JSON.parse(text);
-        if (!res.ok) throw new Error(data.error || "Failed to create Look");
-        setLook(data);
-        console.log("Look Created Successfully:", data);
-      } catch (jsonError) {
-        console.error("API did not return JSON:", text);
-        throw new Error("Unexpected response from server");
-      }
-    } catch (err) {
-      console.error("Error Creating Look:", err);
-      setError("Failed to create Look");
-    }
-  }
+            const result = await response.json();
+            setData(result.data);
 
-  return (
-    <div>
-      <h1>Looker Dashboard</h1>
-      {error && <p style={{ color: "red" }}>{error}</p>}
+        } catch (error: any) {
+            console.error("❌ Error fetching data:", error);
+            setError("Failed to fetch data");
+        } finally {
+            setLoading(false);
+        }
+    };
 
-      <button
-        onClick={createLook}
-        style={{
-          display: "block",
-          border: "2px solid #000",
-          padding: "10px 15px",
-          borderRadius: "5px",
-          backgroundColor: "#fff",
-          cursor: "pointer",
-          fontWeight: "bold",
-        }}
-      >
-        Create Look
-      </button>
+    return (
+        <div className="p-6 max-w-7xl mx-auto">
+            <h1 className="text-3xl font-bold mb-6">Vendor Analysis Data</h1>
 
-      {/* Display Look Data */}
-      {look && (
-        <div>
-          <h2>Look Created: {look.title}</h2>
-          <iframe
-            src={`https://lookerdev.northwell.edu/embed/looks/${look.id}`}
-            width="100%"
-            height="800px"
-            style={{ border: "none" }}
-          ></iframe>
+            <button
+                onClick={fetchData}
+                disabled={loading}
+                className={`px-6 py-3 rounded-lg font-medium ${loading ? 'bg-gray-300 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'} text-white transition-colors`}
+            >
+                {loading ? 'Fetching Data...' : 'Get Vendor Data'}
+            </button>
+
+            {error && (
+                <div className="mt-4 p-4 bg-red-50 text-red-700 rounded-lg">
+                    Error: {error}
+                </div>
+            )}
+
+            {data && (
+                <div className="mt-8 overflow-x-auto">
+                    <table className="w-full border-collapse border border-gray-300">
+                        <thead>
+                            <tr className="bg-gray-200">
+                                {Object.keys(data[0] || {}).map((key) => (
+                                    <th key={key} className="border border-gray-300 px-4 py-2">{key}</th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {data.map((row, rowIndex) => (
+                                <tr key={rowIndex} className="border border-gray-300">
+                                    {Object.values(row).map((value, colIndex) => (
+                                        <td key={colIndex} className="border border-gray-300 px-4 py-2">{String(value)}</td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
         </div>
-      )}
-    </div>
-  );
+    );
 }
