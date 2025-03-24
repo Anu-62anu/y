@@ -30,26 +30,26 @@ export const sdk = LookerNodeSDK.init40(
 async function authenticate() {
     try {
         const session = await sdk.authSession.login();
-        console.log("✅ Looker SDK authenticated successfully!");
+        console.log("Looker SDK authenticated successfully!");
     } catch (error) {
-        console.error("❌ Looker Authentication Failed:", error);
+        console.error("Looker Authentication Failed:", error);
         throw error; // Stop execution if authentication fails
     }
 }
 
 export async function POST(request: Request) {
     try {
-        console.log("📌 Incoming API Request");
+        console.log("Incoming API Request");
 
         // Parse the request body
         const { qid, fields, limit } = await request.json();
 
         if (!qid) {
-            console.error("❌ Missing QID in request body");
+            console.error("Missing QID in request body");
             return NextResponse.json({ error: "Query ID is required" }, { status: 400 });
         }
 
-        console.log(`🔍 Running Query for QID: ${qid}`);
+        console.log(`Running Query for QID: ${qid}`);
         await authenticate();
 
         // Fetch the original query details
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
 
         return NextResponse.json({ data: queryResultsRaw });
     } catch (error) {
-        console.error("❌ Error Running Query:", error);
+        console.error("Error Running Query:", error);
         return NextResponse.json({ error: "Failed to run Query" }, { status: 500 });
     }
 }
