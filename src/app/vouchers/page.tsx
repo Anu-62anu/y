@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 
 interface DataRow {
     [key: string]: any;
-    "base_explore.item_id": string;
-    "base_explore.descr60": string;
+    "base_explore.voucher_id": string;
+    "base_explore.descr": string;
 }
 
 export default function VoucherPage() {
@@ -14,22 +14,24 @@ export default function VoucherPage() {
     const [error, setError] = useState<string | null>(null);
     const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
     const [rowLimit, setRowLimit] = useState<number>(10);
-    const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
-    const [selectedDesc60, setSelectedDesc60] = useState<string[]>([]);
-    const [showMoreItemIds, setShowMoreItemIds] = useState(false);
-    const [showMoreDesc60, setShowMoreDesc60] = useState(false);
-    const [searchItemId, setSearchItemId] = useState("");
-    const [searchDesc60, setSearchDesc60] = useState("");
+    const [selectedVoucherIds, setSelectedVoucherIds] = useState<string[]>([]);
+    const [selectedDescr, setSelectedDescr] = useState<string[]>([]);
+    const [showMoreVoucherIds, setShowMoreVoucherIds] = useState(false);
+    const [showMoreDescr, setShowMoreDescr] = useState(false);
+    const [searchVoucherId, setSearchVoucherId] = useState("");
+    const [searchDescr, setSearchDescr] = useState("");
 
     const fetchData = async () => {
         setLoading(true);
         setError(null);
 
         try {
-            const response = await fetch('/api/looker/createLook', {
+            // const qid_item = "Eaul1USSOwzTyCHi1de3dY"
+            const qid_voucher = "9mf3zc2rsJ52wDazEfGnDB"
+            const response = await fetch('/api/looker/', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ qid: "Eaul1USSOwzTyCHi1de3dY" })
+                body: JSON.stringify({ qid: qid_voucher })
             });
 
             if (!response.ok) {
@@ -50,7 +52,7 @@ export default function VoucherPage() {
 
     useEffect(() => {
         fetchData();
-    }, [rowLimit, selectedColumns, selectedItemIds, selectedDesc60]);
+    }, [rowLimit, selectedColumns, selectedVoucherIds, selectedDescr]);
 
     const toggleColumn = (column: string) => {
         setSelectedColumns(prev =>
@@ -110,50 +112,73 @@ export default function VoucherPage() {
                 ))}
 
                 {/* Filter by Item ID */}
-                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Item ID:</h3>
+                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Voucher ID:</h3>
                 <input
                     type="text"
                     placeholder="Search ID..."
-                    value={searchItemId}
-                    onChange={(e) => setSearchItemId(e.target.value)}
+                    value={searchVoucherId}
+                    onChange={(e) => setSearchVoucherId(e.target.value)}
                     className="w-full p-2 border rounded-lg mb-2"
                 />
-                {getUniqueCounts("base_explore.item_id")
-                    .filter(({ value }) => value.includes(searchItemId))
-                    .slice(0, showMoreItemIds ? undefined : 5)
+                {getUniqueCounts("base_explore.voucher_id")
+                    .filter(({ value }) => String(value).includes(searchVoucherId))
+                    .slice(0, showMoreVoucherIds ? undefined : 5) // Toggle based on state
                     .map(({ value, count }) => (
                         <label key={value} className="flex items-center gap-2">
                             <input
                                 type="checkbox"
-                                checked={selectedItemIds.includes(value)}
-                                onChange={() => toggleFilter(value, setSelectedItemIds, selectedItemIds)}
+                                checked={selectedVoucherIds.includes(value)}
+                                onChange={() => toggleFilter(value, setSelectedVoucherIds, selectedVoucherIds)}
                             />
                             {value} ({count})
                         </label>
                     ))}
 
+                {/* Show More / Show Less Button */}
+                {getUniqueCounts("base_explore.voucher_id").length > 5 && (
+                    <button
+                        onClick={() => setShowMoreVoucherIds(!showMoreVoucherIds)}
+                        className="text-blue-500 underline mt-2"
+                    >
+                        {showMoreVoucherIds ? "Show Less" : "Show More"}
+                    </button>
+                )}
+
+
+
                 {/* Filter by Desc60 */}
-                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Desc60:</h3>
+                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Descr:</h3>
                 <input
                     type="text"
                     placeholder="Search Desc60..."
-                    value={searchDesc60}
-                    onChange={(e) => setSearchDesc60(e.target.value)}
+                    value={searchDescr}
+                    onChange={(e) => setSearchDescr(e.target.value)}
                     className="w-full p-2 border rounded-lg mb-2"
                 />
-                {getUniqueCounts("base_explore.descr60")
-                    .filter(({ value }) => value.includes(searchDesc60))
-                    .slice(0, showMoreDesc60 ? undefined : 5)
+                {getUniqueCounts("base_explore.descr")
+                    .filter(({ value }) => value.includes(searchDescr))
+                    .slice(0, showMoreDescr ? undefined : 5)
                     .map(({ value, count }) => (
                         <label key={value} className="flex items-center gap-2">
                             <input
                                 type="checkbox"
-                                checked={selectedDesc60.includes(value)}
-                                onChange={() => toggleFilter(value, setSelectedDesc60, selectedDesc60)}
+                                checked={selectedDescr.includes(value)}
+                                onChange={() => toggleFilter(value, setSelectedDescr, selectedDescr)}
                             />
                             {value} ({count})
                         </label>
                     ))}
+
+                {/* Show More / Show Less Button */}
+                {getUniqueCounts("base_explore.descr").length > 5 && (
+                    <button
+                        onClick={() => setShowMoreDescr(!showMoreDescr)}
+                        className="text-blue-500 underline mt-2"
+                    >
+                        {showMoreDescr ? "Show Less" : "Show More"}
+                    </button>
+                )}
+
             </div>
 
             {/* Table Display */}
@@ -175,8 +200,8 @@ export default function VoucherPage() {
                         <tbody>
                             {data
                                 .filter((row) =>
-                                    (selectedItemIds.length === 0 || selectedItemIds.includes(row["base_explore.item_id"])) &&
-                                    (selectedDesc60.length === 0 || selectedDesc60.includes(row["base_explore.descr60"]))
+                                    (selectedVoucherIds.length === 0 || selectedVoucherIds.includes(row["base_explore.voucher_id"])) &&
+                                    (selectedDescr.length === 0 || selectedDescr.includes(row["base_explore.descr60"]))
                                 )
                                 .slice(0, rowLimit)
                                 .map((row, index) => (
