@@ -6,32 +6,40 @@ interface DataRow {
     [key: string]: any;
     "base_explore.voucher_id": string;
     "base_explore.descr": string;
+    "base_explore.count": number;
+    "base_explore.total_amount"?: number;
+    "base_explore.total_quantity"?: number;
+    "base_explore.total_voucher_line_amount_exclude_freight"?: number;
 }
 
 export default function VoucherPage() {
     const [data, setData] = useState<DataRow[] | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
+    const [selectedColumns, setSelectedColumns] = useState<string[]>(["base_explore.voucher_id", "base_explore.descr"]);
     const [rowLimit, setRowLimit] = useState<number>(10);
     const [selectedVoucherIds, setSelectedVoucherIds] = useState<string[]>([]);
-    const [selectedDescr, setSelectedDescr] = useState<string[]>([]);
-    const [showMoreVoucherIds, setShowMoreVoucherIds] = useState(false);
-    const [showMoreDescr, setShowMoreDescr] = useState(false);
+    const [voucherPage, setVoucherPage] = useState(0);
     const [searchVoucherId, setSearchVoucherId] = useState("");
-    const [searchDescr, setSearchDescr] = useState("");
+    const [sortBy, setSortBy] = useState("base_explore.count"); // Default measure
+
+    // Available measures
+    const measureOptions = [
+        { label: "Count", value: "base_explore.count" },
+        { label: "Total Amount", value: "base_explore.total_amount" },
+        { label: "Total Quantity", value: "base_explore.total_quantity" },
+        { label: "Total Voucher Amount Excl. Freight", value: "base_explore.total_voucher_line_amount_exclude_freight" },
+    ];
 
     const fetchData = async () => {
         setLoading(true);
         setError(null);
 
         try {
-            // const qid_item = "Eaul1USSOwzTyCHi1de3dY"
-            const qid_voucher = "9mf3zc2rsJ52wDazEfGnDB"
             const response = await fetch('/api/looker/', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ qid: qid_voucher })
+                body: JSON.stringify({ qid: "9mf3zc2rsJ52wDazEfGnDB" })
             });
 
             if (!response.ok) {
@@ -52,7 +60,7 @@ export default function VoucherPage() {
 
     useEffect(() => {
         fetchData();
-    }, [rowLimit, selectedColumns, selectedVoucherIds, selectedDescr]);
+    }, [rowLimit, selectedColumns, sortBy]); // Removed selectedVoucherIds to avoid re-fetching on filter change
 
     const toggleColumn = (column: string) => {
         setSelectedColumns(prev =>
@@ -60,26 +68,37 @@ export default function VoucherPage() {
         );
     };
 
-    const toggleFilter = (value: string, filterSetter: React.Dispatch<React.SetStateAction<string[]>>, selectedValues: string[]) => {
-        filterSetter(prev =>
+    const toggleFilter = (value: string) => {
+        setSelectedVoucherIds(prev =>
             prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]
         );
     };
 
-    const getUniqueCounts = (key: keyof DataRow) => {
+    const getTopVoucherIds = () => {
         if (!data) return [];
-        const countMap = new Map<string, number>();
+    
+        // Use a Set to keep track of unique voucher IDs
+        const seen = new Set();
+        return data
+            .filter(({ "base_explore.voucher_id": value }) => String(value).includes(searchVoucherId))
+            .sort((a, b) => (b[sortBy] || 0) - (a[sortBy] || 0)) // Sort by selected measure
+            .filter(({ "base_explore.voucher_id": value }) => {
+                if (seen.has(value)) return false; // Skip duplicate
+                seen.add(value);
+                return true;
+            })
+            .slice(voucherPage * 5, (voucherPage + 1) * 5);
+    };
+    
 
-        data.forEach((item) => {
-            const value = item[key];
-            if (value) {
-                countMap.set(value, (countMap.get(value) || 0) + 1);
-            }
-        });
-
-        return Array.from(countMap.entries())
-            .map(([value, count]) => ({ value, count }))
-            .sort((a, b) => b.count - a.count); // Sort by frequency
+    // **Filter Data for Table**
+    const filteredTableData = () => {
+        if (!data) return [];
+        return data
+            .filter(row =>
+                selectedVoucherIds.length === 0 || selectedVoucherIds.includes(row["base_explore.voucher_id"])
+            )
+            .slice(0, rowLimit);
     };
 
     return (
@@ -87,16 +106,6 @@ export default function VoucherPage() {
             {/* Sidebar Filters */}
             <div className="w-1/4 p-4 bg-gray-100 rounded-lg">
                 <h2 className="text-xl font-bold mb-4">Filters</h2>
-                
-                {/* Row Limit */}
-                <label className="block mb-2">Row Limit:</label>
-                <input
-                    type="number"
-                    value={rowLimit}
-                    onChange={(e) => setRowLimit(Number(e.target.value))}
-                    className="w-full p-2 border rounded-lg mb-4"
-                    min={1}
-                />
 
                 {/* Column Selection */}
                 <h3 className="text-lg font-semibold mb-2">Select Columns:</h3>
@@ -111,7 +120,17 @@ export default function VoucherPage() {
                     </label>
                 ))}
 
-                {/* Filter by Item ID */}
+                {/* Row Limit Input */}
+                <h3 className="text-lg font-semibold mt-4 mb-2">Row Limit:</h3>
+                <input
+                    type="number"
+                    value={rowLimit}
+                    onChange={(e) => setRowLimit(Math.max(1, Number(e.target.value)))}
+                    className="w-full p-2 border rounded-lg mb-4"
+                    min={1}
+                />
+
+                {/* Filter by Voucher ID */}
                 <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Voucher ID:</h3>
                 <input
                     type="text"
@@ -120,97 +139,76 @@ export default function VoucherPage() {
                     onChange={(e) => setSearchVoucherId(e.target.value)}
                     className="w-full p-2 border rounded-lg mb-2"
                 />
-                {getUniqueCounts("base_explore.voucher_id")
-                    .filter(({ value }) => String(value).includes(searchVoucherId))
-                    .slice(0, showMoreVoucherIds ? undefined : 5) // Toggle based on state
-                    .map(({ value, count }) => (
-                        <label key={value} className="flex items-center gap-2">
-                            <input
-                                type="checkbox"
-                                checked={selectedVoucherIds.includes(value)}
-                                onChange={() => toggleFilter(value, setSelectedVoucherIds, selectedVoucherIds)}
-                            />
-                            {value} ({count})
-                        </label>
+
+                {/* Sort By Dropdown */}
+                <h3 className="text-lg font-semibold mt-4 mb-2">Sort By:</h3>
+                <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="w-32 p-2 border rounded-lg mb-2"
+                >
+                    {measureOptions.map((measure) => (
+                        <option key={measure.value} value={measure.value}>
+                            {measure.label}
+                        </option>
                     ))}
+                </select>
 
-                {/* Show More / Show Less Button */}
-                {getUniqueCounts("base_explore.voucher_id").length > 5 && (
+                {/* Filter List (Top 5 by Selected Measure) */}
+                {getTopVoucherIds().map(({ "base_explore.voucher_id": value, [sortBy]: measureValue }, index) => (
+                    <label key={`${value}-${index}`} className="flex items-center gap-2">
+                        <input
+                            type="checkbox"
+                            checked={selectedVoucherIds.includes(value)}
+                            onChange={() => toggleFilter(value)}
+                        />
+                        {value} ({measureValue})
+                    </label>
+                ))}
+
+                {/* Next & Previous Buttons for Voucher ID */}
+                <div className="flex gap-2 mt-2">
                     <button
-                        onClick={() => setShowMoreVoucherIds(!showMoreVoucherIds)}
-                        className="text-blue-500 underline mt-2"
+                        onClick={() => setVoucherPage(prev => Math.max(0, prev - 1))}
+                        disabled={voucherPage === 0}
+                        className="p-2 bg-gray-300 rounded"
                     >
-                        {showMoreVoucherIds ? "Show Less" : "Show More"}
+                        Prev
                     </button>
-                )}
-
-
-
-                {/* Filter by Desc60 */}
-                <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Descr:</h3>
-                <input
-                    type="text"
-                    placeholder="Search Desc60..."
-                    value={searchDescr}
-                    onChange={(e) => setSearchDescr(e.target.value)}
-                    className="w-full p-2 border rounded-lg mb-2"
-                />
-                {getUniqueCounts("base_explore.descr")
-                    .filter(({ value }) => value.includes(searchDescr))
-                    .slice(0, showMoreDescr ? undefined : 5)
-                    .map(({ value, count }) => (
-                        <label key={value} className="flex items-center gap-2">
-                            <input
-                                type="checkbox"
-                                checked={selectedDescr.includes(value)}
-                                onChange={() => toggleFilter(value, setSelectedDescr, selectedDescr)}
-                            />
-                            {value} ({count})
-                        </label>
-                    ))}
-
-                {/* Show More / Show Less Button */}
-                {getUniqueCounts("base_explore.descr").length > 5 && (
                     <button
-                        onClick={() => setShowMoreDescr(!showMoreDescr)}
-                        className="text-blue-500 underline mt-2"
+                        onClick={() => setVoucherPage(prev => prev + 1)}
+                        disabled={getTopVoucherIds().length < 5}
+                        className="p-2 bg-gray-300 rounded"
                     >
-                        {showMoreDescr ? "Show Less" : "Show More"}
+                        Next
                     </button>
-                )}
-
+                </div>
             </div>
 
-            {/* Table Display */}
+            {/* Data Table */}
             <div className="w-3/4 p-4">
                 <h2 className="text-xl font-bold mb-4">Results</h2>
-
                 {loading && <p>Loading...</p>}
                 {error && <p className="text-red-500">{error}</p>}
-
-                {data && data.length > 0 ? (
+                {filteredTableData().length > 0 ? (
                     <table className="w-full border-collapse border border-gray-300">
                         <thead>
                             <tr className="bg-gray-200">
-                                {selectedColumns.map((col) => (
-                                    <th key={col} className="border border-gray-300 p-2">{col}</th>
+                                {selectedColumns.map((column) => (
+                                    <th key={column} className="border border-gray-300 p-2">{column}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
-                            {data
-                                .filter((row) =>
-                                    (selectedVoucherIds.length === 0 || selectedVoucherIds.includes(row["base_explore.voucher_id"])) &&
-                                    (selectedDescr.length === 0 || selectedDescr.includes(row["base_explore.descr60"]))
-                                )
-                                .slice(0, rowLimit)
-                                .map((row, index) => (
-                                    <tr key={index} className="border border-gray-300">
-                                        {selectedColumns.map((col) => (
-                                            <td key={col} className="border border-gray-300 p-2">{row[col]}</td>
-                                        ))}
-                                    </tr>
-                                ))}
+                            {filteredTableData().map((row, rowIndex) => (
+                                <tr key={rowIndex} className="border border-gray-300">
+                                    {selectedColumns.map((column) => (
+                                        <td key={`${column}-${rowIndex}`} className="border border-gray-300 p-2">
+                                            {row[column]}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
                         </tbody>
                     </table>
                 ) : (
