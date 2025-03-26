@@ -22,16 +22,32 @@ export default function Home() {
 
       {/* 4-Section Grid */}
       <div className="grid grid-cols-2 gap-4">
-        {["Section 1", "Section 2", "Section 3", "Section 4"].map(
-          (section, index) => (
-            <Link key={index} href="/vouchers">
-              <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
-                <h2 className="text-lg font-semibold">{section}</h2>
-                <p>Data from Looker API...</p>
-              </div>
-            </Link>
-          )
-        )}
+        {/* Item Section */}
+        <Link href="/item">
+          <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
+            <h2 className="text-lg font-semibold">Item</h2>
+            <p>View Item Dashboard</p>
+          </div>
+        </Link>
+
+        {/* Voucher Section */}
+        <Link href="/vouchers">
+          <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
+            <h2 className="text-lg font-semibold">Voucher</h2>
+            <p>View Voucher Dashboard</p>
+          </div>
+        </Link>
+
+        {/* Placeholder Sections 3 & 4 */}
+        <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200">
+          <h2 className="text-lg font-semibold">Section 3</h2>
+          <p>Data from Looker API...</p>
+        </div>
+
+        <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200">
+          <h2 className="text-lg font-semibold">Section 4</h2>
+          <p>Data from Looker API...</p>
+        </div>
       </div>
     </div>
   );
