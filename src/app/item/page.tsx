@@ -8,7 +8,7 @@ interface DataRow {
     "base_explore.descr60": string;
 }
 
-export default function VoucherPage() {
+export default function ItemPage() {
     const [data, setData] = useState<DataRow[] | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -16,18 +16,27 @@ export default function VoucherPage() {
     const [rowLimit, setRowLimit] = useState<number>(10);
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [selectedDesc60, setSelectedDesc60] = useState<string[]>([]);
-    const [showMoreItemIds, setShowMoreItemIds] = useState(false);
-    const [showMoreDesc60, setShowMoreDesc60] = useState(false);
     const [searchItemId, setSearchItemId] = useState("");
     const [searchDesc60, setSearchDesc60] = useState("");
+
+    // Pagination for filters
+    const [itemIdPage, setItemIdPage] = useState(0);
+    const [desc60Page, setDesc60Page] = useState(0);
+    const pageSize = 5;
+
+    // Cross filter toggle
+    const [crossFilterEnabled, setCrossFilterEnabled] = useState(false);
+
+    useEffect(() => {
+        fetchData();
+    }, []);
 
     const fetchData = async () => {
         setLoading(true);
         setError(null);
 
         try {
-            const qid_item = "Eaul1USSOwzTyCHi1de3dY"
-            // const qid_voucher = "9mf3zc2rsJ52wDazEfGnDB"
+            const qid_item = "Eaul1USSOwzTyCHi1de3dY";
             const response = await fetch('/api/looker/', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -50,27 +59,34 @@ export default function VoucherPage() {
         }
     };
 
-    useEffect(() => {
-        fetchData();
-    }, [rowLimit, selectedColumns, selectedItemIds, selectedDesc60]);
-
     const toggleColumn = (column: string) => {
         setSelectedColumns(prev =>
             prev.includes(column) ? prev.filter(c => c !== column) : [...prev, column]
         );
     };
 
-    const toggleFilter = (value: string, filterSetter: React.Dispatch<React.SetStateAction<string[]>>, selectedValues: string[]) => {
-        filterSetter(prev =>
-            prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]
-        );
+    const toggleFilter = (value: string, filterSetter: React.Dispatch<React.SetStateAction<string[]>>) => {
+        filterSetter(prev => {
+            const newValues = prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value];
+
+            // Reset pagination when updating filters
+            if (filterSetter === setSelectedItemIds) {
+                setItemIdPage(0); // Reset pagination for Item ID filter
+            } else if (filterSetter === setSelectedDesc60) {
+                setDesc60Page(0); // Reset pagination for Desc60 filter
+            }
+
+            return newValues;
+        });
     };
 
-    const getUniqueCounts = (key: keyof DataRow) => {
-        if (!data) return [];
+    const getUniqueCounts = (key: keyof DataRow, useFilteredData: boolean) => {
+        const sourceData = useFilteredData && crossFilterEnabled ? filteredData : data;
+        if (!sourceData) return [];
+
         const countMap = new Map<string, number>();
 
-        data.forEach((item) => {
+        sourceData.forEach((item) => {
             const value = item[key];
             if (value) {
                 countMap.set(value, (countMap.get(value) || 0) + 1);
@@ -79,15 +95,31 @@ export default function VoucherPage() {
 
         return Array.from(countMap.entries())
             .map(([value, count]) => ({ value, count }))
-            .sort((a, b) => b.count - a.count); // Sort by frequency
+            .sort((a, b) => b.count - a.count);
     };
+
+    // **Filter the table data based on selected filters**
+    const filteredData = data
+        ? data.filter(row =>
+            (selectedItemIds.length === 0 || selectedItemIds.includes(row["base_explore.item_id"])) &&
+            (selectedDesc60.length === 0 || selectedDesc60.includes(row["base_explore.descr60"]))
+        )
+        : [];
 
     return (
         <div className="flex p-6 max-w-7xl mx-auto">
             {/* Sidebar Filters */}
             <div className="w-1/4 p-4 bg-gray-100 rounded-lg">
                 <h2 className="text-xl font-bold mb-4">Filters</h2>
-                
+
+                {/* Cross Filter Enable Button */}
+                <button
+                    onClick={() => setCrossFilterEnabled(prev => !prev)}
+                    className={`w-full p-2 rounded-lg mb-4 ${crossFilterEnabled ? "bg-green-500 text-white" : "bg-gray-300"}`}
+                >
+                    {crossFilterEnabled ? "Cross Filter Enabled" : "Enable Cross Filter"}
+                </button>
+
                 {/* Row Limit */}
                 <label className="block mb-2">Row Limit:</label>
                 <input
@@ -120,31 +152,37 @@ export default function VoucherPage() {
                     onChange={(e) => setSearchItemId(e.target.value)}
                     className="w-full p-2 border rounded-lg mb-2"
                 />
-                {getUniqueCounts("base_explore.item_id")
+                {getUniqueCounts("base_explore.item_id", true)
                     .filter(({ value }) => value.includes(searchItemId))
-                    .slice(0, showMoreItemIds ? undefined : 5) // Toggle based on state
+                    .slice(itemIdPage * pageSize, (itemIdPage + 1) * pageSize)
                     .map(({ value, count }) => (
                         <label key={value} className="flex items-center gap-2">
                             <input
                                 type="checkbox"
                                 checked={selectedItemIds.includes(value)}
-                                onChange={() => toggleFilter(value, setSelectedItemIds, selectedItemIds)}
+                                onChange={() => toggleFilter(value, setSelectedItemIds)}
                             />
                             {value} ({count})
                         </label>
                     ))}
 
-                {/* Show More / Show Less Button */}
-                {getUniqueCounts("base_explore.item_id").length > 5 && (
+                {/* Next & Previous Buttons for Item ID */}
+                <div className="mt-2">
                     <button
-                        onClick={() => setShowMoreItemIds(!showMoreItemIds)}
-                        className="text-blue-500 underline mt-2"
+                        onClick={() => setItemIdPage(prev => Math.max(prev - 1, 0))}
+                        className="text-blue-500 underline mr-2"
+                        disabled={itemIdPage === 0}
                     >
-                        {showMoreItemIds ? "Show Less" : "Show More"}
+                        Previous
                     </button>
-                )}
-
-
+                    <button
+                        onClick={() => setItemIdPage(prev => prev + 1)}
+                        className="text-blue-500 underline"
+                        disabled={getUniqueCounts("base_explore.item_id", true).length <= (itemIdPage + 1) * pageSize}
+                    >
+                        Next
+                    </button>
+                </div>
 
                 {/* Filter by Desc60 */}
                 <h3 className="text-lg font-semibold mt-4 mb-2">Filter by Desc60:</h3>
@@ -155,67 +193,53 @@ export default function VoucherPage() {
                     onChange={(e) => setSearchDesc60(e.target.value)}
                     className="w-full p-2 border rounded-lg mb-2"
                 />
-                {getUniqueCounts("base_explore.descr60")
+                {getUniqueCounts("base_explore.descr60", true)
                     .filter(({ value }) => value.includes(searchDesc60))
-                    .slice(0, showMoreDesc60 ? undefined : 5)
+                    .slice(desc60Page * pageSize, (desc60Page + 1) * pageSize)
                     .map(({ value, count }) => (
                         <label key={value} className="flex items-center gap-2">
                             <input
                                 type="checkbox"
                                 checked={selectedDesc60.includes(value)}
-                                onChange={() => toggleFilter(value, setSelectedDesc60, selectedDesc60)}
+                                onChange={() => toggleFilter(value, setSelectedDesc60)}
                             />
                             {value} ({count})
                         </label>
                     ))}
 
-                {/* Show More / Show Less Button */}
-                {getUniqueCounts("base_explore.descr60").length > 5 && (
+                {/* Next & Previous Buttons for Desc60 */}
+                <div className="mt-2">
                     <button
-                        onClick={() => setShowMoreDesc60(!showMoreDesc60)}
-                        className="text-blue-500 underline mt-2"
+                        onClick={() => setDesc60Page(prev => Math.max(prev - 1, 0))}
+                        className="text-blue-500 underline mr-2"
+                        disabled={desc60Page === 0}
                     >
-                        {showMoreDesc60 ? "Show Less" : "Show More"}
+                        Previous
                     </button>
-                )}
-
+                    <button
+                        onClick={() => setDesc60Page(prev => prev + 1)}
+                        className="text-blue-500 underline"
+                        disabled={getUniqueCounts("base_explore.descr60", true).length <= (desc60Page + 1) * pageSize}
+                    >
+                        Next
+                    </button>
+                </div>
             </div>
 
             {/* Table Display */}
             <div className="w-3/4 p-4">
                 <h2 className="text-xl font-bold mb-4">Results</h2>
 
-                {loading && <p>Loading...</p>}
-                {error && <p className="text-red-500">{error}</p>}
-
-                {data && data.length > 0 ? (
-                    <table className="w-full border-collapse border border-gray-300">
-                        <thead>
-                            <tr className="bg-gray-200">
-                                {selectedColumns.map((col) => (
-                                    <th key={col} className="border border-gray-300 p-2">{col}</th>
-                                ))}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {data
-                                .filter((row) =>
-                                    (selectedItemIds.length === 0 || selectedItemIds.includes(row["base_explore.item_id"])) &&
-                                    (selectedDesc60.length === 0 || selectedDesc60.includes(row["base_explore.descr60"]))
-                                )
-                                .slice(0, rowLimit)
-                                .map((row, index) => (
-                                    <tr key={index} className="border border-gray-300">
-                                        {selectedColumns.map((col) => (
-                                            <td key={col} className="border border-gray-300 p-2">{row[col]}</td>
-                                        ))}
-                                    </tr>
-                                ))}
-                        </tbody>
-                    </table>
-                ) : (
-                    <p>No data available</p>
-                )}
+                <table className="w-full border-collapse border border-gray-300">
+                    <thead>
+                        <tr className="bg-gray-200">{selectedColumns.map(col => <th key={col} className="border p-2">{col}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                        {filteredData.slice(0, rowLimit).map((row, index) => (
+                            <tr key={index}>{selectedColumns.map(col => <td key={col} className="border p-2">{row[col]}</td>)}</tr>
+                        ))}
+                    </tbody>
+                </table>
             </div>
         </div>
     );
