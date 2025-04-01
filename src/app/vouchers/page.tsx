@@ -39,7 +39,7 @@ export default function VoucherPage() {
             const response = await fetch('/api/looker/', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ qid: "9mf3zc2rsJ52wDazEfGnDB" })
+                body: JSON.stringify({ qid: "****" })
             });
 
             if (!response.ok) {
