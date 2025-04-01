@@ -71,7 +71,7 @@ export default function ItemPage() {
         setError(null);
 
         try {
-            const qid_item = "Eaul1USSOwzTyCHi1de3dY";
+            const qid_item = "****"; // please add qid_item
             const filters: { [key: string]: string } = {};
             if (selectedItemIds.length > 0) {
                 filters["base_explore.item_id"] = selectedItemIds.join(",");
