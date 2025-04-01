@@ -18,6 +18,10 @@ export default function ItemPage() {
     const [selectedDesc60, setSelectedDesc60] = useState<string[]>([]);
     const [searchItemId, setSearchItemId] = useState("");
     const [searchDesc60, setSearchDesc60] = useState("");
+    // const [pendingFilters, setPendingFilters] = useState({ itemIds: [], descrs60s: [] });
+    const [shouldFetchData, setShouldFetchData] = useState(false);
+    const [allData, setAllData] = useState<DataRow[] | null>(null);
+    
 
     // Pagination for filters
     const [itemIdPage, setItemIdPage] = useState(0);
@@ -27,9 +31,40 @@ export default function ItemPage() {
     // Cross filter toggle
     const [crossFilterEnabled, setCrossFilterEnabled] = useState(false);
 
+    // useEffect(() => {
+    //     fetchAllData();
+    // }, []);
+
+    // Runs fetchData() only when "Run Query" is clicked
     useEffect(() => {
-        fetchData();
-    }, []);
+        if (shouldFetchData) {
+            fetchData();
+            setShouldFetchData(false); // Reset fetch trigger after running the query
+        }
+    }, [shouldFetchData]);
+
+    // const fetchAllData = async () => {
+    //     setLoading(true);
+    //     setError(null);
+    //     try {
+    //         const response = await fetch("/api/looker/", {
+    //             method: "POST",
+    //             headers: { "Content-Type": "application/json" },
+    //             body: JSON.stringify({ qid: "Eaul1USSOwzTyCHi1de3dY",  }),
+    //         });
+
+    //         if (!response.ok) throw new Error("Failed to fetch all data");
+
+    //         const result = await response.json();
+    //         console.log('fetched all data')
+    //         setAllData(result.data);
+    //     } catch (error) {
+    //         console.error("Error fetching all data:", error);
+    //         setError("Failed to fetch initial data");
+    //     } finally {
+    //         setLoading(false);
+    //     }
+    // };
 
     const fetchData = async () => {
         setLoading(true);
@@ -37,10 +72,22 @@ export default function ItemPage() {
 
         try {
             const qid_item = "Eaul1USSOwzTyCHi1de3dY";
-            const response = await fetch('/api/looker/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ qid: qid_item })
+            const filters: { [key: string]: string } = {};
+            if (selectedItemIds.length > 0) {
+                filters["base_explore.item_id"] = selectedItemIds.join(",");
+            }
+            if (selectedDesc60.length > 0) {
+                filters["base_explore.descr60"] = selectedDesc60.join(",");
+            }
+            const response = await fetch("/api/looker/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                qid: qid_item,
+                fields: selectedColumns.length ? selectedColumns : undefined,
+                limit: rowLimit,
+                filters: Object.keys(filters).length ? filters : undefined,
+                }),
             });
 
             if (!response.ok) {
@@ -49,11 +96,13 @@ export default function ItemPage() {
             }
 
             const result = await response.json();
-            console.log("API Response Data:", result);
+            console.log("_____________________________________________________________________________________________________________")
+            console.log("Filtered API Response:", result.data);
             setData(result.data);
+
         } catch (error) {
             console.error("Error fetching data:", error);
-            setError("Failed to fetch data");
+            setError("Failed to apply filters");
         } finally {
             setLoading(false);
         }
@@ -106,6 +155,7 @@ export default function ItemPage() {
         )
         : [];
 
+        
     return (
         <div className="flex p-6 max-w-7xl mx-auto">
             {/* Sidebar Filters */}
@@ -118,6 +168,14 @@ export default function ItemPage() {
                     className={`w-full p-2 rounded-lg mb-4 ${crossFilterEnabled ? "bg-green-500 text-white" : "bg-gray-300"}`}
                 >
                     {crossFilterEnabled ? "Cross Filter Enabled" : "Enable Cross Filter"}
+                </button>
+
+                {/* Run Query Button (Triggers API Call) */}
+                <button
+                    onClick={() => setShouldFetchData(true)}
+                    className="w-full p-2 bg-blue-500 text-white rounded-lg mb-4"
+                >
+                    Run Query
                 </button>
 
                 {/* Row Limit */}
