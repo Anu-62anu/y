@@ -11,8 +11,8 @@ class CustomConfigReader extends NodeSettings {
 
     readConfig(): IApiSection {
         return {
-            client_id: 'CRW4K2tTnY5NKNxQc9Cb',
-            client_secret: 'G4k5hjMggDT6TdC3V5W66xSj',
+            client_id: '****', // please add client id
+            client_secret: '****', // please add client secred
         };
     }
 }
