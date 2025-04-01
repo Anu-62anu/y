@@ -42,7 +42,10 @@ export async function POST(request: Request) {
         console.log("Incoming API Request");
 
         // Parse the request body
-        const { qid, fields, limit } = await request.json();
+        const { qid, fields, limit,filters } = await request.json();
+        console.log("Received Filters:", filters); 
+        console.log('limit is ',limit)
+        console.log('fields is  ', fields)
 
         if (!qid) {
             console.error("Missing QID in request body");
@@ -60,9 +63,11 @@ export async function POST(request: Request) {
             model: originalQuery.model,
             view: originalQuery.view,
             fields: fields || originalQuery.fields, // Use selected fields or default fields
-            filters: originalQuery.filters,
+            filters: filters || originalQuery.filters,
             limit: limit?.toString() || originalQuery.limit, // Use user-specified limit or default limit
         };
+
+        console.log("Applying Filters in Looker:", newQueryPayload.filters);
 
         // Create the new query
         const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
@@ -73,9 +78,20 @@ export async function POST(request: Request) {
                 query_id: newQuery.id!,
                 result_format: "json",
                 apply_formatting: false,
-                cache: true,
+                cache: false,
             })
         );
+
+        // console.log("Filtered Query Results:", queryResultsRaw);
+  
+
+        console.log("Number of Rows:", queryResultsRaw.length);
+        console.log(
+        "Number of Columns:",
+        queryResultsRaw.length > 0 ? Object.keys(queryResultsRaw[0]).length : 0
+        );
+
+
 
         return NextResponse.json({ data: queryResultsRaw });
     } catch (error) {
