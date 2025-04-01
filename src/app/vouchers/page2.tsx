@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Iframe from "../components/Iframe";
 
 const lookerBaseUrl =
-  "https://lookerdev.northwell.edu/embed/dashboards/xW5kIU9MSFOOkpdOt5Wj65";
+  "****";
 
 const allColumns = [
   "Item ID",
