@@ -1,5 +1,5 @@
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
-import { IApiSettings, IApiSection,  } from '@looker/sdk-rtl';
+import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
 import { IWriteQuery } from '@looker/sdk';
 
@@ -11,8 +11,8 @@ class CustomConfigReader extends NodeSettings {
 
     readConfig(): IApiSection {
         return {
-            client_id: '****', // please add client id
-            client_secret: '****', // please add client secred
+            client_id: 'CRW4K2tTnY5NKNxQc9Cb',
+            client_secret: 'G4k5hjMggDT6TdC3V5W66xSj',
         };
     }
 }
@@ -21,7 +21,7 @@ class CustomConfigReader extends NodeSettings {
 export const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
         base_url: 'https://lookerdev.northwell.edu',
-        verify_ssl: false, // Optional: Disable SSL verification if needed
+        verify_ssl: false, 
         timeout: 60,
     } as IApiSettings)
 );
@@ -36,16 +36,14 @@ async function authenticate() {
         throw error; // Stop execution if authentication fails
     }
 }
-
 export async function POST(request: Request) {
     try {
         console.log("Incoming API Request");
 
         // Parse the request body
-        const { qid, fields, limit,filters } = await request.json();
-        console.log("Received Filters:", filters); 
-        console.log('limit is ',limit)
-        console.log('fields is  ', fields)
+        const { qid, fields, limit, filters, title,  } = await request.json();
+        console.log("Received Filters:", filters);
+        console.log('Fields:', fields);
 
         if (!qid) {
             console.error("Missing QID in request body");
@@ -62,40 +60,48 @@ export async function POST(request: Request) {
         const newQueryPayload: Partial<IWriteQuery> = {
             model: originalQuery.model,
             view: originalQuery.view,
-            fields: fields || originalQuery.fields, // Use selected fields or default fields
-            filters: filters || originalQuery.filters,
-            limit: limit?.toString() || originalQuery.limit, // Use user-specified limit or default limit
+            fields: fields || originalQuery.fields,  // Use selected fields or default fields
+            filters: filters || originalQuery.filters,  // Apply filters if provided
+            limit: limit?.toString() || originalQuery.limit,  // Set limit for the query
         };
 
-        console.log("Applying Filters in Looker:", newQueryPayload.filters);
+        // console.log("Applying Filters in Looker:", newQueryPayload.filters);
+        console.log("Creating Query with Payload:", newQueryPayload);
 
         // Create the new query
         const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
+        // console.log("New Query Created:", newQuery);
 
-        // Run the new query
-        const queryResultsRaw = await sdk.ok(
-            sdk.run_query({
-                query_id: newQuery.id!,
-                result_format: "json",
-                apply_formatting: false,
-                cache: false,
-            })
-        );
+        // Create a Look using the new query
+        const look = await sdk.ok(sdk.create_look({
+            title: title,  // Title for the Look
+            query_id: newQuery.id!,  // Use the new query ID for the Look
+            description: 'Auto-generated Look',  // Optional description
+            folder_id: '30',  // Specify the space ID to save the Look in a specific folder
+        }));
 
-        // console.log("Filtered Query Results:", queryResultsRaw);
-  
+        //console.log("Look Created Successfully:", look);
+        // Use the short_url for the Look's direct URL
+        const lookUrl = look.short_url ? `https://lookerdev.northwell.edu${look.short_url}` : null;
+        console.log('look url is ', lookUrl)
 
-        console.log("Number of Rows:", queryResultsRaw.length);
-        console.log(
-        "Number of Columns:",
-        queryResultsRaw.length > 0 ? Object.keys(queryResultsRaw[0]).length : 0
-        );
+         // Construct the embed URL
+        const embedUrl = `https://lookerdev.northwell.edu/embed/looks/${look.id}`;
+        console.log('embedded url is ', embedUrl)
+        if (!lookUrl) {
+            throw new Error("Failed to generate Look URL");
+        }
 
+        // Return the Look details
+        return NextResponse.json({
+            lookId: look.id,
+            //lookUrl: look.url,
+            embedUrl: embedUrl,
+            message: "Look created successfully",
+        }, { status: 200 });
 
-
-        return NextResponse.json({ data: queryResultsRaw });
     } catch (error) {
-        console.error("Error Running Query:", error);
-        return NextResponse.json({ error: "Failed to run Query" }, { status: 500 });
+        console.error("Error Running Query or Creating Look:", error);
+        return NextResponse.json({ error: "Failed to create Look" }, { status: 500 });
     }
 }
