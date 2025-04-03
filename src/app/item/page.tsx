@@ -7,6 +7,9 @@ export default function ItemPage() {
     const [error, setError] = useState<string | null>(null);
     const [response, setResponse] = useState<any>(null);
 
+    // Add a unique key to force iframe reload
+    const [iframeKey, setIframeKey] = useState<number>(0);
+
     // State for dynamic controls
     const [rowLimit, setRowLimit] = useState<number>(50); // Default row limit
     const [selectedColumns, setSelectedColumns] = useState<string[]>([]); // Selected columns
@@ -17,6 +20,20 @@ export default function ItemPage() {
         'base_explore.descr60',
         'base_explore.vendor_catalog',
         'base_explore.vendor_name',
+        'base_explore.dept_descr',
+        'base_explore.deptid',
+        'base_explore.account',
+        'base_explore.account_descr',
+        'base_explore.business_unit_gl',
+        'base_explore.category_cd',
+        'base_explore.fy',
+        'base_explore.period',
+        'base_explore.lowest_uom',
+        'base_explore.qty_in_eaches',
+        'base_explore.transaction_qty',
+        'base_explore.transaction_uom',
+        'base_explore.spend',
+        'base_explore.transaction_type',
     ];
 
     // Toggle column selection
@@ -39,9 +56,8 @@ export default function ItemPage() {
             }
 
             const requestBody = {
-                qid: "Eaul1USSOwzTyCHi1de3dY", 
-                title: `My New Look1 - ${new Date().toISOString()}`,
-                
+                qid: "Eaul1USSOwzTyCHi1de3dY", // Replace with a valid QID
+                title: "My New Look2", // Fixed title
                 fields: selectedColumns, // Dynamic columns
                 filters: {
                     "base_explore.descr60": "-NULL",
@@ -63,10 +79,14 @@ export default function ItemPage() {
             console.log("Raw API Response:", result); // Log the raw response
 
             if (!res.ok) {
-                throw new Error(result.error || "Failed to create Look");
+                throw new Error(result.error || "Failed to create/update Look");
             }
 
+            // Update the response state
             setResponse(result);
+
+            // Force iframe reload by updating the key
+            setIframeKey((prevKey) => prevKey + 1);
 
         } catch (error) {
             console.error("Error Details:", error);
@@ -88,7 +108,7 @@ export default function ItemPage() {
                     onClick={fetchData}
                     disabled={loading}
                 >
-                    {loading ? "Creating..." : "Create Look"}
+                    {loading ? "Updating..." : "Create/Update Look"}
                 </button>
 
                 {/* Row Limit */}
@@ -120,11 +140,12 @@ export default function ItemPage() {
                 {error && <p style={{ color: "red" }}>{error}</p>}
                 {response && (
                     <div>
-                        <p>Look created successfully!</p>
+                        <p>{response.message}</p>
                         <p>ID: {response.lookId}</p>
 
                         {/* Embed the Look in an iframe */}
                         <iframe
+                            key={iframeKey} // Force reload using a unique key
                             src={response.embedUrl}
                             width="100%"
                             height="600px"
