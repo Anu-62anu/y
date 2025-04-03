@@ -21,7 +21,7 @@ class CustomConfigReader extends NodeSettings {
 export const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
         base_url: 'https://lookerdev.northwell.edu',
-        verify_ssl: false, 
+        verify_ssl: false, // Optional: Disable SSL verification if needed
         timeout: 60,
     } as IApiSettings)
 );
@@ -36,72 +36,77 @@ async function authenticate() {
         throw error; // Stop execution if authentication fails
     }
 }
+
 export async function POST(request: Request) {
     try {
-        console.log("Incoming API Request");
 
-        // Parse the request body
         const { qid, fields, limit, filters, title,  } = await request.json();
-        console.log("Received Filters:", filters);
-        console.log('Fields:', fields);
+        console.log('title, ', title)
+        const folderId = "30";
 
-        if (!qid) {
-            console.error("Missing QID in request body");
-            return NextResponse.json({ error: "Query ID is required" }, { status: 400 });
+        if (!qid || !title || !folderId) {
+            return NextResponse.json({ error: "QID, Title, and Folder ID are required" }, { status: 400 });
         }
 
-        console.log(`Running Query for QID: ${qid}`);
-        await authenticate();
+        if (!fields || fields.length === 0) {
+            return NextResponse.json({ error: "At least one field is required" }, { status: 400 });
+        }
 
-        // Fetch the original query details
+        await authenticate();
+        
+
+        // Fetch all Looks in the specified folder
+        const looks = await sdk.ok(sdk.folder_looks(folderId));
+        console.log('fetched all looks')
+        const existingLook = looks.find((look) => look.title === title);
+        console.log('existing look is fetched ',existingLook)
+
+        // Create or update the query
         const originalQuery = await sdk.ok(sdk.query(qid));
 
-        // Create a new query payload with updated fields and limit
-        const newQueryPayload: Partial<IWriteQuery> = {
+        
+
+        const newQueryPayload = {
             model: originalQuery.model,
             view: originalQuery.view,
-            fields: fields || originalQuery.fields,  // Use selected fields or default fields
-            filters: filters || originalQuery.filters,  // Apply filters if provided
-            limit: limit?.toString() || originalQuery.limit,  // Set limit for the query
+            fields: fields || originalQuery.fields,
+            filters: filters || originalQuery.filters,
+            limit: limit?.toString() || originalQuery.limit,
         };
 
-        // console.log("Applying Filters in Looker:", newQueryPayload.filters);
-        console.log("Creating Query with Payload:", newQueryPayload);
-
-        // Create the new query
         const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
-        // console.log("New Query Created:", newQuery);
 
-        // Create a Look using the new query
-        const look = await sdk.ok(sdk.create_look({
-            title: title,  // Title for the Look
-            query_id: newQuery.id!,  // Use the new query ID for the Look
-            description: 'Auto-generated Look',  // Optional description
-            folder_id: '30',  // Specify the space ID to save the Look in a specific folder
-        }));
-
-        //console.log("Look Created Successfully:", look);
-        // Use the short_url for the Look's direct URL
-        const lookUrl = look.short_url ? `https://lookerdev.northwell.edu${look.short_url}` : null;
-        console.log('look url is ', lookUrl)
-
-         // Construct the embed URL
-        const embedUrl = `https://lookerdev.northwell.edu/embed/looks/${look.id}`;
-        console.log('embedded url is ', embedUrl)
-        if (!lookUrl) {
-            throw new Error("Failed to generate Look URL");
+        let look;
+        if (existingLook && existingLook.id) {
+            // Update the existing Look
+            look = await sdk.ok(sdk.update_look(existingLook.id, {
+                query_id: newQuery.id!,
+                title: title,
+                description: 'Auto-generated Look (updated)',
+                folder_id: folderId,
+            }));
+            console.log("Look Updated Successfully:", look);
+        } else {
+            // Create a new Look
+            look = await sdk.ok(sdk.create_look({
+                title: title,
+                query_id: newQuery.id!,
+                description: 'Auto-generated Look',
+                folder_id: '30',
+            }));
+            console.log("Look Created Successfully:", look);
         }
 
-        // Return the Look details
+        const embedUrl = `https://lookerdev.northwell.edu/embed/looks/${look.id}`;
+
         return NextResponse.json({
             lookId: look.id,
-            //lookUrl: look.url,
             embedUrl: embedUrl,
-            message: "Look created successfully",
+            message: existingLook ? "Look updated successfully" : "Look created successfully",
         }, { status: 200 });
 
     } catch (error) {
         console.error("Error Running Query or Creating Look:", error);
-        return NextResponse.json({ error: "Failed to create Look" }, { status: 500 });
+        return NextResponse.json({ error: error || "Failed to create/update Look" }, { status: 500 });
     }
 }
