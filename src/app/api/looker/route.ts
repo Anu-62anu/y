@@ -1,9 +1,9 @@
+// api/looker/route.ts
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
 import { IWriteQuery } from '@looker/sdk';
 
-// Custom Configuration for Looker SDK
 class CustomConfigReader extends NodeSettings {
     constructor(settings: IApiSettings) {
         super('', settings);
@@ -17,64 +17,117 @@ class CustomConfigReader extends NodeSettings {
     }
 }
 
-// Initialize Looker SDK
 export const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
         base_url: 'https://lookerdev.northwell.edu',
-        verify_ssl: false, // Optional: Disable SSL verification if needed
+        verify_ssl: false,
         timeout: 60,
     } as IApiSettings)
 );
 
-// Authenticate before making API calls
 async function authenticate() {
     try {
-        const session = await sdk.authSession.login();
-        console.log("Looker SDK authenticated successfully!");
+        await sdk.authSession.login();
     } catch (error) {
-        console.error("Looker Authentication Failed:", error);
-        throw error; // Stop execution if authentication fails
+        throw error;
+    }
+}
+
+async function getTopValuesForColumn(column: string, qid: string): Promise<Array<{ value: string; count: number }>> {
+    try {
+        const originalQuery = await sdk.ok(sdk.query(qid));
+
+        // Query to get distinct values and their counts
+        const queryPayload = {
+            model: originalQuery.model,
+            view: originalQuery.view,
+            fields: [column, `count(${column})`], // Include the column and its count
+            sorts: [`count(${column}) desc`], // Sort by count in descending order
+            limit: "5000", 
+            filters: {
+                [column]: "-NULL", // Exclude NULL values
+                "base_explore.fy": ">=2024" // Example filter
+            },
+            group_by: [column] // Group by the column to calculate counts
+        };
+
+        const query = await sdk.ok(sdk.create_query(queryPayload));
+        const rawResults = await sdk.ok(sdk.run_query({
+            query_id: query.id!,
+            result_format: "json"
+        }));
+
+        // Debugging: Log raw results to inspect the structure
+        console.log(`Raw results for column ${column}:`, rawResults);
+
+        if (!Array.isArray(rawResults)) {
+            console.error('Unexpected results format:', rawResults);
+            return [];
+        }
+
+        // Map results to extract value and count
+        const results = rawResults.map(row => ({
+            value: String(row[column] ?? ''), // Column value
+            count: Number(row[`count_${column.split('.').pop()}`] || row['count'] || 0) // Handle multiple naming conventions
+        }));
+
+        // Filter out NULL or empty values and sort by count
+        return results
+            .filter(item => item.value && item.value !== 'NULL')
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 5); // Limit to top 5 values
+
+    } catch (error) {
+        console.error(`Error fetching top values for column ${column}:`, error);
+        return [];
     }
 }
 
 export async function POST(request: Request) {
     try {
-
-        const { qid, fields, limit, filters, title,  } = await request.json();
-        console.log('title, ', title)
+        const { qid, fields, limit, filters, title } = await request.json();
         const folderId = "30";
 
         if (!qid || !title || !folderId) {
             return NextResponse.json({ error: "QID, Title, and Folder ID are required" }, { status: 400 });
         }
 
-        if (!fields || fields.length === 0) {
-            return NextResponse.json({ error: "At least one field is required" }, { status: 400 });
+        await authenticate();
+
+        // Get top values for filters
+        const fieldFilters: { [key: string]: any[] } = {};
+        for (const field of fields) {
+            fieldFilters[field] = await getTopValuesForColumn(field, qid);
         }
 
-        await authenticate();
-        
+        // Merge filters with base filters
+        const originalQuery = await sdk.ok(sdk.query(qid));
+        const baseFilters = {
+            "base_explore.descr60": "-NULL",
+            "base_explore.fy": ">=2024"
+        };
+
+        const mergedFilters = {
+            ...originalQuery.filters,
+            ...baseFilters,
+            ...filters
+        };
+
+        const newQueryPayload = {
+            model: originalQuery.model,
+            view: originalQuery.view,
+            fields: fields,
+            filters: mergedFilters,
+            limit: limit?.toString() || originalQuery.limit,
+        };
+
+        const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
 
         // Fetch all Looks in the specified folder
         const looks = await sdk.ok(sdk.folder_looks(folderId));
         console.log('fetched all looks')
         const existingLook = looks.find((look) => look.title === title);
-        console.log('existing look is fetched ',existingLook)
-
-        // Create or update the query
-        const originalQuery = await sdk.ok(sdk.query(qid));
-
-        
-
-        const newQueryPayload = {
-            model: originalQuery.model,
-            view: originalQuery.view,
-            fields: fields || originalQuery.fields,
-            filters: filters || originalQuery.filters,
-            limit: limit?.toString() || originalQuery.limit,
-        };
-
-        const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
+        console.log('existing look is fetched ',)
 
         let look;
         if (existingLook && existingLook.id) {
@@ -103,10 +156,10 @@ export async function POST(request: Request) {
             lookId: look.id,
             embedUrl: embedUrl,
             message: existingLook ? "Look updated successfully" : "Look created successfully",
+            fieldFilters // Return filter values
         }, { status: 200 });
 
     } catch (error) {
-        console.error("Error Running Query or Creating Look:", error);
-        return NextResponse.json({ error: error || "Failed to create/update Look" }, { status: 500 });
+        return NextResponse.json({ error: error || "Failed to process request" }, { status: 500 });
     }
 }
