@@ -55,8 +55,9 @@ export async function POST(request: Request) {
         );
 
         const responsePromise = (async () => {
-            const { qid, fields, statsFields, filters, title } = await request.json();
-            console.log('title:', title);
+            const { qid, fields, statsFields, filters, title, crossFilterEnabled } = await request.json();
+
+            console.log('crossFilterEnabled:', crossFilterEnabled);
             const folderId = "30"; // Replace with your folder ID
 
             // Validate required fields
@@ -113,8 +114,10 @@ export async function POST(request: Request) {
                     model: originalQuery.model,
                     view: originalQuery.view,
                     fields: statsFields,
-                    filters: filters || originalQuery.filters,
+                    filters: crossFilterEnabled ? filters : originalQuery.filters
                 };
+                console.log('_____________________________________')
+                console.log('statsQueryPayload ',statsQueryPayload)
 
                 const statsQuery = await sdk.ok(sdk.create_query(statsQueryPayload));
 
@@ -129,18 +132,18 @@ export async function POST(request: Request) {
                     ? JSON.parse(statsQueryResults) // Parse if it's a string
                     : statsQueryResults; // Use directly if it's already an object
 
-                console.log("Parsed Stats Results:", parsedStatsResults);
+                // console.log("Parsed Stats Results:", parsedStatsResults);
 
                 // Calculate all top values for each column in statsFields
                 stats = {};
                 statsFields.forEach((field: string) => {
                     // Backend: When processing stats results
-                    const values = parsedStatsResults
-                    .map((row: Record<string, any>) => row[field])
-                    .filter((value: any) => value !== null && value !== undefined)
-                    .map((value: any) => String(value)); // Explicit string conversion
+const values = parsedStatsResults
+.map((row: Record<string, any>) => row[field])
+.filter((value: any) => value !== null && value !== undefined)
+.map((value: any) => String(value)); // Explicit string conversion
 
-                    console.log("Extracted Values for", field, ":", values);
+                    // console.log("Extracted Values for", field, ":", values);
 
                     const valueCounts: Record<string, number> = {};
 
@@ -150,7 +153,7 @@ export async function POST(request: Request) {
                         valueCounts[normalizedValue] = (valueCounts[normalizedValue] || 0) + 1;
                     });
 
-                    console.log("Value Counts for", field, ":", valueCounts);
+                    // console.log("Value Counts for", field, ":", valueCounts);
 
                     // Sort by count and include all values
                     const allValues = Object.entries(valueCounts)
@@ -161,7 +164,7 @@ export async function POST(request: Request) {
                     stats[field] = { allValues };
                 });
 
-                console.log("Column All Values:", stats);
+                // console.log("Column All Values:", stats);
             }
 
             const embedUrl = `https://lookerdev.northwell.edu/embed/looks/${look.id}`;
