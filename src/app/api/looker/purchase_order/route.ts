@@ -1,7 +1,6 @@
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
-import { title } from 'process';
 
 // Custom Configuration for Looker SDK
 class CustomConfigReader extends NodeSettings {
@@ -20,7 +19,7 @@ class CustomConfigReader extends NodeSettings {
 // Initialize Looker SDK
 const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
-        base_url: 'https://lookerdev.northwell.edu', // Replace with your Looker base URL
+        base_url: 'https://lookerdev.northwell.edu',
         verify_ssl: false, // Optional: Disable SSL verification if needed
         timeout: 60,
     } as IApiSettings)
@@ -39,32 +38,38 @@ async function authenticate() {
 
 export async function GET(request: Request) {
     try {
-      await authenticate(); // Authenticate with Looker
-  
-        const title = 'Purchase Orders'
-      const [dashboard] = await sdk.ok(sdk.search_dashboards({ title }));
-//   if (!dash) {
-//     console.warn(`No dashboard titled "${title}" was found`);}
-//     else{
-//         console.log('found dashboard ', dash)
-//     }
+      console.log('__________________________________________________________')
+        // Parse query parameters from the request
+        const { searchParams } = new URL(request.url);
+        const filters = Object.fromEntries(searchParams.entries());
+        console.log('filters are ',filters)
 
-  
-      // Fetch dashboard details
-    //   const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
-  
-      if (!dashboard) {
-        return NextResponse.json({ error: "Dashboard not found" }, { status: 404 });
-      }
+        await authenticate(); // Authenticate with Looker
 
-      console.log('dashboard slug ', dashboard.slug)
-  
-      // Construct the embed URL
-      const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}`;
-  
-      return NextResponse.json({ embedUrl }, { status: 200 });
+        // Specify the Dashboard ID
+        const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX";
+
+        // Fetch dashboard details
+        const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
+
+        if (!dashboard) {
+            return NextResponse.json({ error: "Dashboard not found" }, { status: 404 });
+        }
+
+        console.log('dashboard slug ', dashboard.slug);
+
+        // Construct the embed URL with filters
+        let queryParams = '';
+        if (Object.keys(filters).length > 0) {
+          queryParams = `?${new URLSearchParams(filters).toString().replace(/%2B/g, '+')}`;
+        }
+        console.log('queryParam are ', queryParams)
+        const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}${queryParams}`;
+
+        console.log('embedUrl is ',embedUrl)
+        return NextResponse.json({ embedUrl }, { status: 200 });
     } catch (error) {
-      console.error("Error fetching dashboard URL:", error);
-      return NextResponse.json({ error: "Failed to fetch dashboard URL" }, { status: 500 });
+        console.error("Error fetching dashboard URL:", error);
+        return NextResponse.json({ error: "Failed to fetch dashboard URL" }, { status: 500 });
     }
-  }
+}
