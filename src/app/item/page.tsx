@@ -23,6 +23,8 @@ export default function ItemPage() {
     // State for dynamic controls
     const [lookColumns, setLookColumns] = useState<string[]>([]); // Columns for the Look/Table
     const [statsColumns, setStatsColumns] = useState<string[]>([]); // Columns for Statistics (optional)
+    const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
+
 
     // Selected filter values for statistics columns
     const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
@@ -111,13 +113,15 @@ export default function ItemPage() {
 
             const requestBody = {
                 qid: "Eaul1USSOwzTyCHi1de3dY", // Replace with a valid QID
-                title: "My New Look2", // Fixed title
-                fields: lookColumns, // Columns for the Look/Table
-                statsFields: statsColumns, // Columns for Statistics (optional)
+                title: "My New Look2",
+                fields: lookColumns,
+                statsFields: statsColumns,
                 filters: filters,
+                crossFilterEnabled: crossFilterEnabled, // NEW
             };
+            
 
-            console.log("API Request Payload:", requestBody); // Log the request payload
+            // console.log("API Request Payload:", requestBody); // Log the request payload
 
             const res = await fetch("/api/looker", {
                 method: "POST",
@@ -125,9 +129,9 @@ export default function ItemPage() {
                 body: JSON.stringify(requestBody),
             });
 
-            console.log("API Response Status:", res.status); // Log the status code
+            // console.log("API Response Status:", res.status); // Log the status code
             const result = await res.json(); // Parse the response as JSON
-            console.log("Raw API Response:", result); // Log the raw response
+            // console.log("Raw API Response:", result); // Log the raw response
 
             if (!res.ok) {
                 throw new Error(result.error || "Failed to create/update Look");
@@ -164,6 +168,16 @@ export default function ItemPage() {
                 >
                     {loading ? "Updating..." : "Create/Update Look"}
                 </button>
+
+                <div className="flex items-center gap-2 mb-4">
+                <input
+                    type="checkbox"
+                    checked={crossFilterEnabled}
+                    onChange={() => setCrossFilterEnabled(!crossFilterEnabled)}
+                />
+                <label className="font-semibold">Cross Filter Enable</label>
+            </div>
+
 
                 {/* Column Selection for Look/Table */}
                 <h3 className="text-lg font-semibold mb-2">Select Columns for Look/Table:</h3>
