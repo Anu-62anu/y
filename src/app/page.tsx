@@ -38,12 +38,15 @@ export default function Home() {
           </div>
         </Link>
 
-        {/* Placeholder Sections 3 & 4 */}
-        <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200">
-          <h2 className="text-lg font-semibold">Section 3</h2>
-          <p>Data from Looker API...</p>
-        </div>
+        {/* Purchase Order */}
+        <Link href="/purchase">
+          <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
+            <h2 className="text-lg font-semibold">Purchase Order</h2>
+            <p>View Purchase Order Dashboard</p>
+          </div>
+        </Link>
 
+        {/* Placeholder Sections 4 */}
         <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200">
           <h2 className="text-lg font-semibold">Section 4</h2>
           <p>Data from Looker API...</p>
