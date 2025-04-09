@@ -219,7 +219,7 @@ export default function ItemPage() {
                                     <label className="flex items-center gap-2">
                                         <input
                                             type="checkbox"
-                                            checked={selectedFilterValues[column]?.includes(value)}
+                                            checked={selectedFilterValues[column]?.includes(value) || false}
                                             onChange={() => toggleFilterValue(column, value)}
                                         />
                                         <span className="truncate">{value}</span>
