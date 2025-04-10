@@ -20,7 +20,7 @@ class CustomConfigReader extends NodeSettings {
 export const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
         base_url: 'https://lookerdev.northwell.edu', 
-        verify_ssl: false, // Optional: Disable SSL verification if needed
+        verify_ssl: false,
         timeout: 60,
     } as IApiSettings)
 );
@@ -46,15 +46,19 @@ type ColumnStatistics = {
     allValues: TopValue[]; // Contains all unique values for a column
 };
 
-// Helper function to calculate top values using base_explore.count
+// Helper function to calculate top values using the selected measure
 async function calculateTopValues(
     originalQuery: any,
-    statsFields: string[]
+    statsFields: string[],
+    measure: string, // Single measure selected by the user
+    filters: any,
+    crossFilterEnabled: boolean
 ): Promise<Record<string, ColumnStatistics>> {
     const statsQueryPayload = {
         model: originalQuery.model,
         view: originalQuery.view,
-        fields: [...statsFields, 'base_explore.count'], // Include base_explore.count
+        fields: [...statsFields, measure], // Include the selected measure
+        filters: crossFilterEnabled ? filters : originalQuery.filters
     };
 
     const statsQuery = await sdk.ok(sdk.create_query(statsQueryPayload));
@@ -68,7 +72,7 @@ async function calculateTopValues(
     // Parse query results (if necessary)
     const parsedStatsResults = typeof statsQueryResults === "string"
         ? JSON.parse(statsQueryResults) // Parse if it's a string
-        : statsQueryResults; // Use directly if it's already an object
+        : statsQueryResults; 
 
     // Calculate top values for each column in statsFields
     const stats: Record<string, ColumnStatistics> = {};
@@ -77,12 +81,21 @@ async function calculateTopValues(
 
         parsedStatsResults.forEach((row: Record<string, any>) => {
             const value = String(row[field]); // Normalize value to string
-            const count = Number(row['base_explore.count']); // Convert count to number
+
+            // Handle '$' prefix in 'base_explore.total_quantity' and 'base_explore.total_voucher_line_amount_exclude_freight'
+            let measureValue = row[measure];
+            if (typeof measureValue === "string" && measureValue.startsWith("$")) {
+                measureValue = measureValue.slice(1); // Remove '$' prefix
+            }
+            const count = Number(measureValue); // Convert to number
+
+            // Round off the count to 2 decimal places
+            const roundedCount = Number(count.toFixed(2));
 
             if (countsByValue[value]) {
-                countsByValue[value] += count; // Accumulate count
+                countsByValue[value] += roundedCount; // Accumulate count
             } else {
-                countsByValue[value] = count;
+                countsByValue[value] = roundedCount;
             }
         });
 
@@ -97,13 +110,12 @@ async function calculateTopValues(
 
     return stats;
 }
-
 export async function POST(request: Request) {
     try {
         // Parse the incoming request body
-        const { qid, title, fields, statsFields, filters } = await request.json();
+        const { qid, title, fields, statsFields, filters, measure, crossFilterEnabled } = await request.json();
 
-        console.log('Request Payload:', { qid, title, fields, statsFields, filters });
+        console.log('Request Payload:', { qid, title, fields, statsFields, filters, measure, crossFilterEnabled });
 
         // Validate required fields
         if (!qid || !title) {
@@ -112,6 +124,10 @@ export async function POST(request: Request) {
 
         if (!fields || fields.length === 0) {
             return NextResponse.json({ error: "At least one field is required for the Look/Table" }, { status: 400 });
+        }
+
+        if (!measure) {
+            return NextResponse.json({ error: "A measure must be selected for calculations" }, { status: 400 });
         }
 
         // Authenticate with Looker
@@ -125,14 +141,14 @@ export async function POST(request: Request) {
             model: originalQuery.model,
             view: originalQuery.view,
             fields: fields || originalQuery.fields,
-            filters: filters || originalQuery.fields, 
+            filters: filters || originalQuery.filters,
         };
 
         // Create the new query
         const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
 
         // Check if a Look with the same title already exists in the folder
-        const folderId = "30"; // Replace with your folder ID
+        const folderId = "30"; 
         const looks = await sdk.ok(sdk.folder_looks(folderId));
         const existingLook = looks.find((look) => look.title === title);
 
@@ -158,7 +174,7 @@ export async function POST(request: Request) {
         // Prepare statistics query and results
         let stats: Record<string, ColumnStatistics> = {};
         if (statsFields && statsFields.length > 0) {
-            stats = await calculateTopValues(originalQuery, statsFields);
+            stats = await calculateTopValues(originalQuery, statsFields, measure, filters, crossFilterEnabled);
         }
 
         const embedUrl = `https://lookerdev.northwell.edu/embed/looks/${look.id}`;
