@@ -24,7 +24,7 @@ export default function ItemPage() {
     const [lookColumns, setLookColumns] = useState<string[]>([]); // Columns for the Look/Table
     const [statsColumns, setStatsColumns] = useState<string[]>([]); // Columns for Statistics (optional)
     const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
-
+    const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
 
     // Selected filter values for statistics columns
     const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
@@ -117,7 +117,7 @@ export default function ItemPage() {
                 fields: lookColumns,
                 statsFields: statsColumns,
                 filters: filters,
-                crossFilterEnabled: crossFilterEnabled, // NEW
+                crossFilterEnabled: crossFilterEnabled, 
             };
             
 
@@ -205,7 +205,7 @@ export default function ItemPage() {
                     </label>
                 ))}
 
-                {/* Display All Top Values for Statistics Columns */}
+                
                 {/* Display All Values for Statistics Columns */}
 {response?.columnStatistics && Object.keys(response.columnStatistics).length > 0 && (
     <div>
@@ -222,8 +222,24 @@ export default function ItemPage() {
                         borderRadius: "4px",
                     }}
                 >
+                    <input
+                                        type="text"
+                                        placeholder="Search..."
+                                        value={searchQueries[column] || ""}
+                                        onChange={(e) => {
+                                            const newQueries = { ...searchQueries };
+                                            newQueries[column] = e.target.value;
+                                            setSearchQueries(newQueries);
+                                        }}
+                                        className="w-full p-2 mb-2 border border-gray-300 rounded"
+                                    />
+
                     <ul className="space-y-1">
-                        {(data as ColumnStatistics).allValues?.map(
+                    {(data as ColumnStatistics).allValues
+                                            ?.filter(({ value }) =>
+                                                !searchQueries[column] ||
+                                                value.toLowerCase().includes((searchQueries[column] || "").toLowerCase())
+                                            ).map(
                             ({ value, count }, index) => (
                                 <li 
                                     key={index}
