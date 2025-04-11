@@ -14,16 +14,17 @@ export default function ItemPage() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [response, setResponse] = useState<any>(null);
-    // Add a unique key to force iframe reload
     const [iframeKey, setIframeKey] = useState<number>(0);
-    // State for dynamic controls
-    const [lookColumns, setLookColumns] = useState<string[]>([]); // Columns for the Look
-    const [statsColumns, setStatsColumns] = useState<string[]>([]); // Columns for filter
-    const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
+    const [lookColumns, setLookColumns] = useState<string[]>([]);
+    const [statsColumns, setStatsColumns] = useState<string[]>([]);
     const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
-    // Selected filter values for filters columns
     const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
-    // Default columns
+    const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
+
+    // State for expand/collapse functionality
+    const [isLookExpanded, setIsLookExpanded] = useState(false);
+    const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+
     const defaultColumns = [
         'base_explore.item_id',
         'base_explore.descr60',
@@ -45,7 +46,6 @@ export default function ItemPage() {
         'base_explore.transaction_type',
     ];
 
-    // Toggle column selection for Look
     const toggleLookColumn = (column: string) => {
         if (lookColumns.includes(column)) {
             setLookColumns(lookColumns.filter((col) => col !== column));
@@ -54,7 +54,6 @@ export default function ItemPage() {
         }
     };
 
-    // Toggle column selection for filters
     const toggleStatsColumn = (column: string) => {
         if (statsColumns.includes(column)) {
             setStatsColumns(statsColumns.filter((col) => col !== column));
@@ -63,19 +62,17 @@ export default function ItemPage() {
         }
     };
 
-    // Toggle value selection for Filters Columns
     const toggleFilterValue = (columnName: string, value: string) => {
-        // Ensure selectedFilterValues[columnName] is initialized as an array
         const currentValues = selectedFilterValues[columnName] || [];
         if (currentValues.includes(value)) {
             setSelectedFilterValues({
                 ...selectedFilterValues,
-                [columnName]: currentValues.filter(v => v !== value), // Remove the value
+                [columnName]: currentValues.filter((v) => v !== value),
             });
         } else {
             setSelectedFilterValues({
                 ...selectedFilterValues,
-                [columnName]: [...currentValues, value], // Add the value
+                [columnName]: [...currentValues, value],
             });
         }
     };
@@ -84,24 +81,21 @@ export default function ItemPage() {
         setLoading(true);
         setError(null);
         try {
-            // Validate column selections
             if (lookColumns.length === 0) {
                 throw new Error("At least one column must be selected for the Look/Table.");
             }
-            // Prepare filters based on selected filter values
             const filters: Record<string, string> = {
                 "base_explore.descr60": "-NULL",
                 "base_explore.fy": ">=2024",
+            
             };
-            // Add selected filter values to the filters
             Object.entries(selectedFilterValues).forEach(([columnName, selectedValues]) => {
                 if (selectedValues.length > 0) {
-                    // Normalize values to strings for consistency
                     filters[columnName] = selectedValues.map(String).join(",");
                 }
             });
             const requestBody = {
-                qid: "Eaul1USSOwzTyCHi1de3dY", 
+                qid: "Eaul1USSOwzTyCHi1de3dY",
                 title: "My New Look2",
                 fields: lookColumns,
                 statsFields: statsColumns,
@@ -117,9 +111,7 @@ export default function ItemPage() {
             if (!res.ok) {
                 throw new Error(result.error || "Failed to create/update Look");
             }
-            // Update the response state
             setResponse(result);
-            // Force iframe reload by updating the key
             setIframeKey((prevKey) => prevKey + 1);
         } catch (error) {
             console.error("Error Details:", error);
@@ -134,14 +126,12 @@ export default function ItemPage() {
             {/* Left Side: Controls */}
             <div
                 className="col-span-3 p-4 bg-gray-200 overflow-y-auto"
-                style={{ maxHeight: "calc(100vh - 64px)" }} // Adjust for header height
+                style={{ maxHeight: "calc(100vh - 64px)" }}
             >
                 <h2 className="text-lg font-bold mb-4">Controls</h2>
-                {/* Error Message */}
                 {error && <p style={{ color: "red" }}>{error}</p>}
-                {/* Create Look Button */}
                 <button
-                    className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700"
+                    className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700 mb-4"
                     onClick={fetchData}
                     disabled={loading}
                 >
@@ -155,30 +145,57 @@ export default function ItemPage() {
                     />
                     <label className="font-semibold">Cross Filter Enable</label>
                 </div>
+
                 {/* Column Selection for Look */}
-                <h3 className="text-lg font-semibold mb-2">Select Columns for Look:</h3>
-                {defaultColumns.map((column) => (
-                    <label key={column} className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={lookColumns.includes(column)}
-                            onChange={() => toggleLookColumn(column)}
-                        />
-                        {column}
-                    </label>
-                ))}
+                <div className="mb-4">
+                    <button
+                        className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
+                        onClick={() => setIsLookExpanded(!isLookExpanded)}
+                    >
+                        {isLookExpanded ? "Collapse Look Columns" : "Expand Look Columns"}
+                    </button>
+                    {isLookExpanded && (
+                        <div>
+                            <h3 className="text-lg font-semibold mt-2">Select Columns for Look:</h3>
+                            {defaultColumns.map((column) => (
+                                <label key={column} className="flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={lookColumns.includes(column)}
+                                        onChange={() => toggleLookColumn(column)}
+                                    />
+                                    {column}
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
                 {/* Column Selection for Filters */}
-                <h3 className="text-lg font-semibold mb-2 mt-4">Select Columns for Filtes:</h3>
-                {defaultColumns.map((column) => (
-                    <label key={column} className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={statsColumns.includes(column)}
-                            onChange={() => toggleStatsColumn(column)}
-                        />
-                        {column}
-                    </label>
-                ))}
+                <div className="mb-4">
+                    <button
+                        className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
+                        onClick={() => setIsFiltersExpanded(!isFiltersExpanded)}
+                    >
+                        {isFiltersExpanded ? "Collapse Filter Columns" : "Expand Filter Columns"}
+                    </button>
+                    {isFiltersExpanded && (
+                        <div>
+                            <h3 className="text-lg font-semibold mt-2">Select Columns for Filters:</h3>
+                            {defaultColumns.map((column) => (
+                                <label key={column} className="flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={statsColumns.includes(column)}
+                                        onChange={() => toggleStatsColumn(column)}
+                                    />
+                                    {column}
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
                 {/* Display All Values for Filters Columns */}
                 {response?.columnStatistics && Object.keys(response.columnStatistics).length > 0 && (
                     <div>
@@ -188,7 +205,7 @@ export default function ItemPage() {
                                 <p><strong>{column}:</strong></p>
                                 <div
                                     style={{
-                                        height: "120px", 
+                                        height: "120px",
                                         overflowY: "auto",
                                         border: "1px solid #ccc",
                                         padding: "8px",
@@ -217,7 +234,7 @@ export default function ItemPage() {
                                                 <li
                                                     key={index}
                                                     className="text-sm"
-                                                    style={{ lineHeight: '24px' }} 
+                                                    style={{ lineHeight: '24px' }}
                                                 >
                                                     <label className="flex items-center gap-2">
                                                         <input
@@ -237,6 +254,7 @@ export default function ItemPage() {
                     </div>
                 )}
             </div>
+
             {/* Right Side: Embedded Look */}
             <div className="col-span-9 p-4">
                 {response && (
@@ -246,10 +264,10 @@ export default function ItemPage() {
                         {/* Embed the Look in an iframe with horizontal scrolling */}
                         <div
                             className="overflow-x-auto"
-                            style={{ maxHeight: "calc(100vh - 160px)" }} // Adjust for header and other elements
+                            style={{ maxHeight: "calc(100vh - 160px)" }}
                         >
                             <iframe
-                                key={iframeKey} // Force reload using a unique key
+                                key={iframeKey}
                                 src={response.embedUrl}
                                 width="100%"
                                 height="600px"
