@@ -3,12 +3,11 @@ import { useState } from "react";
 
 // Define types for type safety
 type TopValue = {
-    value: string; // All values are normalized to strings
+    value: string; 
     count: number;
 };
-
 type ColumnStatistics = {
-    allValues: TopValue[]; // Contains all unique values for a column
+    allValues: TopValue[]; 
 };
 
 export default function ItemPage() {
@@ -98,38 +97,32 @@ export default function ItemPage() {
             if (lookColumns.length === 0) {
                 throw new Error("At least one column must be selected for the Look/Table.");
             }
-
             const filters: Record<string, string> = {};
             Object.entries(selectedFilterValues).forEach(([columnName, selectedValues]) => {
                 if (selectedValues.length > 0) {
                     filters[columnName] = selectedValues.map(String).join(",");
                 }
             });
-
             const requestBody = {
                 qid: "9mf3zc2rsJ52wDazEfGnDB",
                 title: "My New Look2",
                 fields: lookColumns,
                 statsFields: statsColumns,
                 filters: filters,
-                measure: selectedMeasure, // Send the selected measure to the backend
+                measure: selectedMeasure, 
                 crossFilterEnabled: crossFilterEnabled,
             };
-
             console.log("API Request Payload:", requestBody);
-
             const res = await fetch("/api/looker/vouchers", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(requestBody),
             });
-
             console.log("API Response Status:", res.status);
             const result = await res.json();
             if (!res.ok) {
                 throw new Error(result.error || "Failed to create/update Look");
             }
-
             setResponse(result);
             setIframeKey((prevKey) => prevKey + 1);
         } catch (error) {
@@ -141,9 +134,12 @@ export default function ItemPage() {
     };
 
     return (
-        <div className="grid grid-cols-12 gap-4">
+        <div className="grid grid-cols-12 gap-4 h-screen" style={{ width: '100%', minWidth: '100%' }}>
             {/* Left Side: Controls */}
-            <div className="col-span-2 p-4 bg-gray-200">
+            <div
+                className="col-span-3 p-4 bg-gray-200 overflow-y-auto"
+                style={{ maxHeight: "calc(100vh - 64px)" }}
+            >
                 <h2 className="text-lg font-bold mb-4">Controls</h2>
                 {error && <p style={{ color: "red" }}>{error}</p>}
                 <button
@@ -153,17 +149,14 @@ export default function ItemPage() {
                 >
                     {loading ? "Updating..." : "Create/Update Look"}
                 </button>
-
                 <div className="flex items-center gap-2 mb-4">
-                <input
-                    type="checkbox"
-                    checked={crossFilterEnabled}
-                    onChange={() => setCrossFilterEnabled(!crossFilterEnabled)}
-                />
-                <label className="font-semibold">Cross Filter Enable</label>
+                    <input
+                        type="checkbox"
+                        checked={crossFilterEnabled}
+                        onChange={() => setCrossFilterEnabled(!crossFilterEnabled)}
+                    />
+                    <label className="font-semibold">Cross Filter Enable</label>
                 </div>
-
-
                 {/* Measure Selection Radio Buttons */}
                 <h3 className="text-lg font-semibold mb-2 mt-4">Select Measure:</h3>
                 {measures.map((measure) => (
@@ -178,9 +171,8 @@ export default function ItemPage() {
                         {measure}
                     </label>
                 ))}
-
                 {/* Column Selection for Look/Table */}
-                <h3 className="text-lg font-semibold mb-2">Select Columns for Look/Table:</h3>
+                <h3 className="text-lg font-semibold mb-2">Select Columns for Look:</h3>
                 {defaultColumns.map((column) => (
                     <label key={column} className="flex items-center gap-2">
                         <input
@@ -191,7 +183,6 @@ export default function ItemPage() {
                         {column}
                     </label>
                 ))}
-
                 {/* Column Selection for Statistics */}
                 <h3 className="text-lg font-semibold mb-2 mt-4">Select Columns for Filters:</h3>
                 {defaultColumns.map((column) => (
@@ -204,7 +195,6 @@ export default function ItemPage() {
                         {column}
                     </label>
                 ))}
-
                 {/* Display All Values for Statistics Columns */}
                 {response?.columnStatistics && Object.keys(response.columnStatistics).length > 0 && (
                     <div>
@@ -262,21 +252,23 @@ export default function ItemPage() {
                     </div>
                 )}
             </div>
-
             {/* Right Side: Embedded Look */}
-            <div className="col-span-10 p-4">
+            <div className="col-span-9 p-4">
                 {response && (
                     <div>
                         <p>{response.message}</p>
                         <p>ID: {response.lookId}</p>
-                        <iframe
-                            key={iframeKey}
-                            src={response.embedUrl}
-                            width="100%"
-                            height="600px"
-                            title="Looker Table"
-                            className="border border-gray-300 w-full"
-                        ></iframe>
+                        {/* Embed the Look in an iframe with horizontal scrolling */}
+                        <div className="overflow-x-auto" style={{ maxHeight: "calc(100vh - 160px)" }}>
+                            <iframe
+                                key={iframeKey}
+                                src={response.embedUrl}
+                                width="100%"
+                                height="600px"
+                                title="Looker Table"
+                                className="border border-gray-300 w-full"
+                            ></iframe>
+                        </div>
                     </div>
                 )}
             </div>
