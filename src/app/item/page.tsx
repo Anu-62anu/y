@@ -20,7 +20,6 @@ export default function ItemPage() {
     const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
     const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
     const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
-
     // State for expand/collapse functionality
     const [isLookExpanded, setIsLookExpanded] = useState(false);
     const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
@@ -87,7 +86,6 @@ export default function ItemPage() {
             const filters: Record<string, string> = {
                 "base_explore.descr60": "-NULL",
                 "base_explore.fy": ">=2024",
-            
             };
             Object.entries(selectedFilterValues).forEach(([columnName, selectedValues]) => {
                 if (selectedValues.length > 0) {
@@ -128,6 +126,33 @@ export default function ItemPage() {
                 className="col-span-3 p-4 bg-gray-200 overflow-y-auto"
                 style={{ maxHeight: "calc(100vh - 64px)" }}
             >
+                {/* Summary Section */}
+                <div className="mb-4">
+                    <h2 className="text-lg font-bold mb-2">Summary</h2>
+                    <p className="text-sm">
+                        Columns selected for Look:{" "}
+                        {lookColumns.length > 0 ? lookColumns.join(", ") : "None"}
+                    </p>
+                    <p className="text-sm">
+                        Columns selected for Filters:{" "}
+                        {statsColumns.length > 0 ? statsColumns.join(", ") : "None"}
+                    </p>
+                    <p className="text-sm">
+                        Filter values selected:
+                        {Object.keys(selectedFilterValues).length > 0 ? (
+                            Object.entries(selectedFilterValues).map(([column, values]) => (
+                                <span key={column}>
+                                    {" "}
+                                    {values.length > 0 && `${values.join(", ")} for ${column}`}
+                                </span>
+                            ))
+                        ) : (
+                            <span> None</span>
+                        )}
+                    </p>
+                </div>
+
+                {/* Controls */}
                 <h2 className="text-lg font-bold mb-4">Controls</h2>
                 {error && <p style={{ color: "red" }}>{error}</p>}
                 <button
