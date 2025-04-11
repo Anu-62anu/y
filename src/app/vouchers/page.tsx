@@ -3,14 +3,14 @@ import { useState } from "react";
 
 // Define types for type safety
 type TopValue = {
-    value: string; 
+    value: string; // All values are normalized to strings
     count: number;
 };
 type ColumnStatistics = {
-    allValues: TopValue[]; 
+    allValues: TopValue[]; // Contains all unique values for a column
 };
 
-export default function ItemPage() {
+export default function VoucherPage() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [response, setResponse] = useState<any>(null);
@@ -21,6 +21,10 @@ export default function ItemPage() {
     const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
     const [selectedMeasure, setSelectedMeasure] = useState<string>('base_explore.count'); // Default measure
     const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
+
+    // State for expand/collapse functionality
+    const [isLookExpanded, setIsLookExpanded] = useState(false);
+    const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
 
     const defaultColumns = [
         'base_explore.account',
@@ -109,7 +113,7 @@ export default function ItemPage() {
                 fields: lookColumns,
                 statsFields: statsColumns,
                 filters: filters,
-                measure: selectedMeasure, 
+                measure: selectedMeasure, // Send the selected measure to the backend
                 crossFilterEnabled: crossFilterEnabled,
             };
             console.log("API Request Payload:", requestBody);
@@ -143,7 +147,7 @@ export default function ItemPage() {
                 <h2 className="text-lg font-bold mb-4">Controls</h2>
                 {error && <p style={{ color: "red" }}>{error}</p>}
                 <button
-                    className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700"
+                    className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700 mb-4"
                     onClick={fetchData}
                     disabled={loading}
                 >
@@ -157,6 +161,7 @@ export default function ItemPage() {
                     />
                     <label className="font-semibold">Cross Filter Enable</label>
                 </div>
+
                 {/* Measure Selection Radio Buttons */}
                 <h3 className="text-lg font-semibold mb-2 mt-4">Select Measure:</h3>
                 {measures.map((measure) => (
@@ -171,34 +176,61 @@ export default function ItemPage() {
                         {measure}
                     </label>
                 ))}
-                {/* Column Selection for Look/Table */}
-                <h3 className="text-lg font-semibold mb-2">Select Columns for Look:</h3>
-                {defaultColumns.map((column) => (
-                    <label key={column} className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={lookColumns.includes(column)}
-                            onChange={() => toggleLookColumn(column)}
-                        />
-                        {column}
-                    </label>
-                ))}
-                {/* Column Selection for Statistics */}
-                <h3 className="text-lg font-semibold mb-2 mt-4">Select Columns for Filters:</h3>
-                {defaultColumns.map((column) => (
-                    <label key={column} className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={statsColumns.includes(column)}
-                            onChange={() => toggleStatsColumn(column)}
-                        />
-                        {column}
-                    </label>
-                ))}
-                {/* Display All Values for Statistics Columns */}
+
+                {/* Column Selection for Look */}
+                <div className="mb-4">
+                    <button
+                        className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
+                        onClick={() => setIsLookExpanded(!isLookExpanded)}
+                    >
+                        {isLookExpanded ? "Collapse Look Columns" : "Expand Look Columns"}
+                    </button>
+                    {isLookExpanded && (
+                        <div>
+                            <h3 className="text-lg font-semibold mt-2">Select Columns for Look:</h3>
+                            {defaultColumns.map((column) => (
+                                <label key={column} className="flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={lookColumns.includes(column)}
+                                        onChange={() => toggleLookColumn(column)}
+                                    />
+                                    {column}
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                {/* Column Selection for Filters */}
+                <div className="mb-4">
+                    <button
+                        className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
+                        onClick={() => setIsFiltersExpanded(!isFiltersExpanded)}
+                    >
+                        {isFiltersExpanded ? "Collapse Filter Columns" : "Expand Filter Columns"}
+                    </button>
+                    {isFiltersExpanded && (
+                        <div>
+                            <h3 className="text-lg font-semibold mt-2">Select Columns for Filters:</h3>
+                            {defaultColumns.map((column) => (
+                                <label key={column} className="flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={statsColumns.includes(column)}
+                                        onChange={() => toggleStatsColumn(column)}
+                                    />
+                                    {column}
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                {/* Display All Values for Filters Columns */}
                 {response?.columnStatistics && Object.keys(response.columnStatistics).length > 0 && (
                     <div>
-                        <h3 className="text-lg font-semibold mt-4">All Values:</h3>
+                        <h3 className="text-lg font-semibold mt-4">All Values (Scroll to Select):</h3>
                         {Object.entries(response.columnStatistics).map(([column, data]) => (
                             <div key={column} className="mb-4">
                                 <p><strong>{column}:</strong></p>
@@ -226,7 +258,9 @@ export default function ItemPage() {
                                         {(data as ColumnStatistics).allValues
                                             ?.filter(({ value }) =>
                                                 !searchQueries[column] ||
-                                                value.toLowerCase().includes((searchQueries[column] || "").toLowerCase())
+                                                value.toLowerCase().includes(
+                                                    (searchQueries[column] || "").toLowerCase()
+                                                )
                                             )
                                             .map(({ value, count }, index) => (
                                                 <li
@@ -252,6 +286,7 @@ export default function ItemPage() {
                     </div>
                 )}
             </div>
+
             {/* Right Side: Embedded Look */}
             <div className="col-span-9 p-4">
                 {response && (
@@ -259,7 +294,10 @@ export default function ItemPage() {
                         <p>{response.message}</p>
                         <p>ID: {response.lookId}</p>
                         {/* Embed the Look in an iframe with horizontal scrolling */}
-                        <div className="overflow-x-auto" style={{ maxHeight: "calc(100vh - 160px)" }}>
+                        <div
+                            className="overflow-x-auto"
+                            style={{ maxHeight: "calc(100vh - 160px)" }}
+                        >
                             <iframe
                                 key={iframeKey}
                                 src={response.embedUrl}
