@@ -1,13 +1,12 @@
 "use client";
 import { useState } from "react";
 
-// Define types for type safety
 type TopValue = {
-    value: string; // All values are normalized to strings
+    value: string;
     count: number;
 };
 type ColumnStatistics = {
-    allValues: TopValue[]; // Contains all unique values for a column
+    allValues: TopValue[];
 };
 
 export default function ItemPage() {
@@ -19,31 +18,12 @@ export default function ItemPage() {
     const [statsColumns, setStatsColumns] = useState<string[]>([]);
     const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
     const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
-    const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
-    // State for expand/collapse functionality
+    const [crossFilterEnabled, setCrossFilterEnabled] = useState(true);
     const [isLookExpanded, setIsLookExpanded] = useState(false);
     const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
 
-    const defaultColumns = [
-        'base_explore.item_id',
-        'base_explore.descr60',
-        'base_explore.vendor_catalog',
-        'base_explore.vendor_name',
-        'base_explore.dept_descr',
-        'base_explore.deptid',
-        'base_explore.account',
-        'base_explore.account_descr',
-        'base_explore.business_unit_gl',
-        'base_explore.category_cd',
-        'base_explore.fy',
-        'base_explore.period',
-        'base_explore.lowest_uom',
-        'base_explore.qty_in_eaches',
-        'base_explore.transaction_qty',
-        'base_explore.transaction_uom',
-        'base_explore.spend',
-        'base_explore.transaction_type',
-    ];
+    // State for dynamically loaded columns
+    const [dynamicColumns, setDynamicColumns] = useState<string[]>([]);
 
     const toggleLookColumn = (column: string) => {
         if (lookColumns.includes(column)) {
@@ -80,9 +60,6 @@ export default function ItemPage() {
         setLoading(true);
         setError(null);
         try {
-            if (lookColumns.length === 0) {
-                throw new Error("At least one column must be selected for the Look/Table.");
-            }
             const filters: Record<string, string> = {
                 "base_explore.descr60": "-NULL",
                 "base_explore.fy": ">=2024",
@@ -92,23 +69,30 @@ export default function ItemPage() {
                     filters[columnName] = selectedValues.map(String).join(",");
                 }
             });
+
             const requestBody = {
                 qid: "Eaul1USSOwzTyCHi1de3dY",
                 title: "My New Look2",
-                fields: lookColumns,
+                fields: lookColumns, // This can be empty initially
                 statsFields: statsColumns,
                 filters: filters,
                 crossFilterEnabled: crossFilterEnabled,
             };
+
             const res = await fetch("/api/looker", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(requestBody),
             });
+
             const result = await res.json();
             if (!res.ok) {
                 throw new Error(result.error || "Failed to create/update Look");
             }
+
+            // Dynamically fetch columns from the backend response
+            setDynamicColumns(result.originalFields || []);
+
             setResponse(result);
             setIframeKey((prevKey) => prevKey + 1);
         } catch (error) {
@@ -182,7 +166,7 @@ export default function ItemPage() {
                     {isLookExpanded && (
                         <div>
                             <h3 className="text-lg font-semibold mt-2">Select Columns for Look:</h3>
-                            {defaultColumns.map((column) => (
+                            {dynamicColumns.map((column) => (
                                 <label key={column} className="flex items-center gap-2">
                                     <input
                                         type="checkbox"
@@ -207,7 +191,7 @@ export default function ItemPage() {
                     {isFiltersExpanded && (
                         <div>
                             <h3 className="text-lg font-semibold mt-2">Select Columns for Filters:</h3>
-                            {defaultColumns.map((column) => (
+                            {dynamicColumns.map((column) => (
                                 <label key={column} className="flex items-center gap-2">
                                     <input
                                         type="checkbox"
