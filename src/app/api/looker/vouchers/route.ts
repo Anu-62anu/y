@@ -20,7 +20,7 @@ class CustomConfigReader extends NodeSettings {
 export const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
         base_url: 'https://lookerdev.northwell.edu', 
-        verify_ssl: false,
+        verify_ssl: false, 
         timeout: 60,
     } as IApiSettings)
 );
@@ -72,7 +72,7 @@ async function calculateTopValues(
     // Parse query results (if necessary)
     const parsedStatsResults = typeof statsQueryResults === "string"
         ? JSON.parse(statsQueryResults) // Parse if it's a string
-        : statsQueryResults; 
+        : statsQueryResults; // Use directly if it's already an object
 
     // Calculate top values for each column in statsFields
     const stats: Record<string, ColumnStatistics> = {};
@@ -122,9 +122,9 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "QID and Title are required" }, { status: 400 });
         }
 
-        if (!fields || fields.length === 0) {
-            return NextResponse.json({ error: "At least one field is required for the Look/Table" }, { status: 400 });
-        }
+        // if (!fields || fields.length === 0) {
+        //     return NextResponse.json({ error: "At least one field is required for the Look/Table" }, { status: 400 });
+        // }
 
         if (!measure) {
             return NextResponse.json({ error: "A measure must be selected for calculations" }, { status: 400 });
@@ -135,6 +135,8 @@ export async function POST(request: Request) {
 
         // Fetch the original query
         const originalQuery = await sdk.ok(sdk.query(qid));
+
+        console.log('testing of fieldss ',originalQuery.fields);
 
         // Create a new query payload for the Look/Table
         const newQueryPayload = {
@@ -148,7 +150,7 @@ export async function POST(request: Request) {
         const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
 
         // Check if a Look with the same title already exists in the folder
-        const folderId = "30"; 
+        const folderId = "30"; // Replace with your folder ID
         const looks = await sdk.ok(sdk.folder_looks(folderId));
         const existingLook = looks.find((look) => look.title === title);
 
@@ -184,6 +186,7 @@ export async function POST(request: Request) {
             embedUrl: embedUrl,
             message: existingLook ? "Look updated successfully" : "Look created successfully",
             columnStatistics: stats, // Include stats in the response
+            originalFields: originalQuery.fields || [],
         }, { status: 200 });
     } catch (error) {
         console.error("Error Running Query or Creating Look:", error);
