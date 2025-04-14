@@ -11,8 +11,8 @@ class CustomConfigReader extends NodeSettings {
 
     readConfig(): IApiSection {
         return {
-            client_id: 'CRW4K2tTnY5NKNxQc9Cb', // Replace with your Looker Client ID
-            client_secret: 'G4k5hjMggDT6TdC3V5W66xSj', // Replace with your Looker Client Secret
+            client_id: 'CRW4K2tTnY5NKNxQc9Cb', 
+            client_secret: 'G4k5hjMggDT6TdC3V5W66xSj', 
         };
     }
 }
@@ -20,7 +20,7 @@ class CustomConfigReader extends NodeSettings {
 // Initialize Looker SDK
 export const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
-        base_url: 'https://lookerdev.northwell.edu', // Replace with your Looker base URL
+        base_url: 'https://lookerdev.northwell.edu', 
         verify_ssl: false, // Optional: Disable SSL verification if needed
         timeout: 60,
     } as IApiSettings)
@@ -47,6 +47,7 @@ type ColumnStatistics = {
     allValues: TopValue[]; // Contains all unique values for a column
 };
 
+
 export async function POST(request: Request) {
     try {
         // Simulate a timeout using a polyfill
@@ -58,25 +59,29 @@ export async function POST(request: Request) {
             const { qid, fields, statsFields, filters, title, crossFilterEnabled } = await request.json();
 
             console.log('crossFilterEnabled:', crossFilterEnabled);
-            const folderId = "30"; // Replace with your folder ID
+            const folderId = "30"; 
 
             // Validate required fields
             if (!qid || !title || !folderId) {
                 return NextResponse.json({ error: "QID, Title, and Folder ID are required" }, { status: 400 });
             }
 
-            if (!fields || fields.length === 0) {
-                return NextResponse.json({ error: "At least one field is required for the Look/Table" }, { status: 400 });
-            }
+            // if (!fields || fields.length === 0) {
+            //     return NextResponse.json({ error: "At least one field is required for the Look/Table" }, { status: 400 });
+            // }
 
             await authenticate();
+
+            
+            // Create or update the query for the Look/Table
+            const originalQuery = await sdk.ok(sdk.query(qid));
+            const originalFields = originalQuery.fields || []; // Extract fields from the original query
+
 
             // Fetch all Looks in the specified folder
             const looks = await sdk.ok(sdk.folder_looks(folderId));
             const existingLook = looks.find((look) => look.title === title);
 
-            // Create or update the query for the Look/Table
-            const originalQuery = await sdk.ok(sdk.query(qid));
 
             const newQueryPayload = {
                 model: originalQuery.model,
@@ -138,10 +143,10 @@ export async function POST(request: Request) {
                 stats = {};
                 statsFields.forEach((field: string) => {
                     // Backend: When processing stats results
-const values = parsedStatsResults
-.map((row: Record<string, any>) => row[field])
-.filter((value: any) => value !== null && value !== undefined)
-.map((value: any) => String(value)); // Explicit string conversion
+                const values = parsedStatsResults
+                .map((row: Record<string, any>) => row[field])
+                .filter((value: any) => value !== null && value !== undefined)
+                .map((value: any) => String(value)); // Explicit string conversion
 
                     // console.log("Extracted Values for", field, ":", values);
 
@@ -174,6 +179,7 @@ const values = parsedStatsResults
                 embedUrl: embedUrl,
                 message: existingLook ? "Look updated successfully" : "Look created successfully",
                 columnStatistics: stats, // Include stats in the response
+                originalFields: originalFields,
             }, { status: 200 });
         })();
 
