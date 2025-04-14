@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 // Define types for type safety
 type TopValue = {
@@ -21,47 +21,35 @@ export default function VoucherPage() {
     const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
     const [selectedMeasure, setSelectedMeasure] = useState<string>('base_explore.count'); // Default measure
     const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
-
-    // State for expand/collapse functionality
     const [isLookExpanded, setIsLookExpanded] = useState(false);
     const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
 
-    const defaultColumns = [
-        'base_explore.account',
-        'base_explore.business_unit_gl',
-        'base_explore.dept_descr',
-        'base_explore.deptid',
-        'base_explore.descr',
-        'base_explore.distrib_line_num',
-        'base_explore.entered_dt_date',
-        'base_explore.invoice_dt_date',
-        'base_explore.invoice_id',
-        'base_explore.is_matchx',
-        'base_explore.item_id',
-        'base_explore.journal_date',
-        'base_explore.non_po_cntrct',
-        'base_explore.po_id',
-        'base_explore.product',
-        'base_explore.project_id',
-        'base_explore.pymnt_dt_date',
-        'base_explore.voucher_extended_amt',
-        'base_explore.voucher_id',
-        'base_explore.voucher_line_num',
-        'base_explore.voucher_price',
-        'vendor_info.vendor_id',
-        'vendor_info.vendor_name',
-        'base_explore.count',
-        'base_explore.total_amount',
-        'base_explore.total_quantity',
-        'base_explore.total_voucher_line_amount_exclude_freight'
-    ];
+    // State for dynamically loaded columns
+    const [dynamicColumns, setDynamicColumns] = useState<string[]>([]);
 
-    const measures = [
-        'base_explore.count',
-        'base_explore.total_amount',
-        'base_explore.total_quantity',
-        'base_explore.total_voucher_line_amount_exclude_freight'
-    ];
+    // Fetch dynamic columns when the component mounts
+    useEffect(() => {
+        const fetchDynamicColumns = async () => {
+            try {
+                const res = await fetch("/api/looker/vouchers", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ qid: "9mf3zc2rsJ52wDazEfGnDB", title: "Dummy Title",measure: "base_explore.count", }), // Use dummy data to fetch original fields
+                });
+                const result = await res.json();
+                if (res.ok) {
+                    setDynamicColumns(result.originalFields || []); // Populate dynamicColumns with original fields
+                } else {
+                    throw new Error(result.error || "Failed to fetch dynamic columns");
+                }
+            } catch (error) {
+                console.error("Error fetching dynamic columns:", error);
+                setError(error instanceof Error ? error.message : "Unknown error");
+            }
+        };
+
+        fetchDynamicColumns();
+    }, []);
 
     const toggleLookColumn = (column: string) => {
         if (lookColumns.includes(column)) {
@@ -98,15 +86,13 @@ export default function VoucherPage() {
         setLoading(true);
         setError(null);
         try {
-            if (lookColumns.length === 0) {
-                throw new Error("At least one column must be selected for the Look/Table.");
-            }
             const filters: Record<string, string> = {};
             Object.entries(selectedFilterValues).forEach(([columnName, selectedValues]) => {
                 if (selectedValues.length > 0) {
                     filters[columnName] = selectedValues.map(String).join(",");
                 }
             });
+
             const requestBody = {
                 qid: "9mf3zc2rsJ52wDazEfGnDB",
                 title: "My New Look2",
@@ -116,17 +102,20 @@ export default function VoucherPage() {
                 measure: selectedMeasure, // Send the selected measure to the backend
                 crossFilterEnabled: crossFilterEnabled,
             };
+
             console.log("API Request Payload:", requestBody);
             const res = await fetch("/api/looker/vouchers", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(requestBody),
             });
+
             console.log("API Response Status:", res.status);
             const result = await res.json();
             if (!res.ok) {
                 throw new Error(result.error || "Failed to create/update Look");
             }
+
             setResponse(result);
             setIframeKey((prevKey) => prevKey + 1);
         } catch (error) {
@@ -147,14 +136,6 @@ export default function VoucherPage() {
                 {/* Summary Section */}
                 <div className="mb-4">
                     <h2 className="text-lg font-bold mb-2">Summary</h2>
-                    <p className="text-sm">
-                        Columns selected for Look:{" "}
-                        {lookColumns.length > 0 ? lookColumns.join(", ") : "None"}
-                    </p>
-                    <p className="text-sm">
-                        Columns selected for Filters:{" "}
-                        {statsColumns.length > 0 ? statsColumns.join(", ") : "None"}
-                    </p>
                     <p className="text-sm">
                         Filter values selected:
                         {Object.keys(selectedFilterValues).length > 0 ? (
@@ -191,7 +172,12 @@ export default function VoucherPage() {
 
                 {/* Measure Selection Radio Buttons */}
                 <h3 className="text-lg font-semibold mb-2 mt-4">Select Measure:</h3>
-                {measures.map((measure) => (
+                {[
+                    'base_explore.count',
+                    'base_explore.total_amount',
+                    'base_explore.total_quantity',
+                    'base_explore.total_voucher_line_amount_exclude_freight'
+                ].map((measure) => (
                     <label key={measure} className="flex items-center gap-2">
                         <input
                             type="radio"
@@ -215,7 +201,7 @@ export default function VoucherPage() {
                     {isLookExpanded && (
                         <div>
                             <h3 className="text-lg font-semibold mt-2">Select Columns for Look:</h3>
-                            {defaultColumns.map((column) => (
+                            {dynamicColumns.map((column) => (
                                 <label key={column} className="flex items-center gap-2">
                                     <input
                                         type="checkbox"
@@ -240,7 +226,7 @@ export default function VoucherPage() {
                     {isFiltersExpanded && (
                         <div>
                             <h3 className="text-lg font-semibold mt-2">Select Columns for Filters:</h3>
-                            {defaultColumns.map((column) => (
+                            {dynamicColumns.map((column) => (
                                 <label key={column} className="flex items-center gap-2">
                                     <input
                                         type="checkbox"
