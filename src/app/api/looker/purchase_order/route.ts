@@ -19,7 +19,7 @@ class CustomConfigReader extends NodeSettings {
 // Initialize Looker SDK
 const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
-        base_url: 'https://lookerdev.northwell.edu',
+        base_url: 'https://lookerdev.northwell.edu', // Replace with your Looker base URL
         verify_ssl: false, // Optional: Disable SSL verification if needed
         timeout: 60,
     } as IApiSettings)
@@ -36,13 +36,15 @@ async function authenticate() {
     }
 }
 
+
 export async function GET(request: Request) {
     try {
-      console.log('__________________________________________________________')
+        console.log('__________________________________________________________');
         // Parse query parameters from the request
         const { searchParams } = new URL(request.url);
+
         const filters = Object.fromEntries(searchParams.entries());
-        console.log('filters are ',filters)
+        console.log('filters are ', filters);
 
         await authenticate(); // Authenticate with Looker
 
@@ -56,17 +58,38 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: "Dashboard not found" }, { status: 404 });
         }
 
-        console.log('dashboard slug ', dashboard.slug);
+        // List of filters to hide (based on your requirements)
+        const filtersToHide = [
+            "Req ID",
+            "PO ID",
+            "Po Dt Date",
+            "Item ID/Decription",
+            "Vendor ID/Name",
+            "Vendor Catalog",
+            "Mfg Catalog",
+            "Business Unit GL",
+            "Dept ID/Descr",
+            "Shipto ID"
+        ];
 
         // Construct the embed URL with filters
         let queryParams = '';
-        if (Object.keys(filters).length > 0) {
-          queryParams = `?${new URLSearchParams(filters).toString().replace(/%2B/g, '+')}`;
-        }
-        console.log('queryParam are ', queryParams)
+        const filterParams = Object.keys(filters).length > 0 
+            ? `${new URLSearchParams(filters).toString().replace(/%2B/g, '+')}` 
+            : '';
+
+        // Add hide_filter parameters for each filter to hide
+        const hideFilterParams = filtersToHide
+            .map(filter => `hide_filter=${filter.replace(/\s+/g, '+').replace(/\//g, '%2F')}`)
+            .join('&');
+
+        // Combine filterParams and hideFilterParams
+        queryParams = filterParams ? `?${filterParams}&${hideFilterParams}` : `?${hideFilterParams}`;
+
+        console.log('queryParam are with hide filters ', queryParams);
         const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}${queryParams}`;
 
-        console.log('embedUrl is ',embedUrl)
+        console.log('embedUrl is ', embedUrl);
         return NextResponse.json({ embedUrl }, { status: 200 });
     } catch (error) {
         console.error("Error fetching dashboard URL:", error);
