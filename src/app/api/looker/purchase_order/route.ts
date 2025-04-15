@@ -19,7 +19,7 @@ class CustomConfigReader extends NodeSettings {
 // Initialize Looker SDK
 const sdk = LookerNodeSDK.init40(
     new CustomConfigReader({
-        base_url: 'https://lookerdev.northwell.edu', // Replace with your Looker base URL
+        base_url: 'https://lookerdev.northwell.edu', 
         verify_ssl: false, // Optional: Disable SSL verification if needed
         timeout: 60,
     } as IApiSettings)
@@ -36,15 +36,12 @@ async function authenticate() {
     }
 }
 
-
 export async function GET(request: Request) {
     try {
         console.log('__________________________________________________________');
         // Parse query parameters from the request
         const { searchParams } = new URL(request.url);
-
         const filters = Object.fromEntries(searchParams.entries());
-        console.log('filters are ', filters);
 
         await authenticate(); // Authenticate with Looker
 
@@ -58,19 +55,20 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: "Dashboard not found" }, { status: 404 });
         }
 
+        // console.log('dashboard filters are ', dashboard.dashboard_filters);
+
+        // Extract filter names from dashboard.dashboard_filters
+        const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
+            name: filter.name,
+            title: filter.title,
+            type: filter.type,
+            dimension: filter.dimension,
+            allow_multiple_values: filter.allow_multiple_values,
+            required: filter.required
+        })) || [];
+
         // List of filters to hide (based on your requirements)
-        const filtersToHide = [
-            "Req ID",
-            "PO ID",
-            "Po Dt Date",
-            "Item ID/Decription",
-            "Vendor ID/Name",
-            "Vendor Catalog",
-            "Mfg Catalog",
-            "Business Unit GL",
-            "Dept ID/Descr",
-            "Shipto ID"
-        ];
+        const filtersToHide = defaultFilters.map(filter => filter.name);
 
         // Construct the embed URL with filters
         let queryParams = '';
@@ -80,17 +78,19 @@ export async function GET(request: Request) {
 
         // Add hide_filter parameters for each filter to hide
         const hideFilterParams = filtersToHide
-            .map(filter => `hide_filter=${filter.replace(/\s+/g, '+').replace(/\//g, '%2F')}`)
-            .join('&');
+        .filter(filter => filter != null) // Ensure filter is not null or undefined
+        .map(filter => `hide_filter=${filter.replace(/\s+/g, '+').replace(/\//g, '%2F')}`)
+        .join('&');
 
         // Combine filterParams and hideFilterParams
         queryParams = filterParams ? `?${filterParams}&${hideFilterParams}` : `?${hideFilterParams}`;
 
-        console.log('queryParam are with hide filters ', queryParams);
         const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}${queryParams}`;
 
         console.log('embedUrl is ', embedUrl);
-        return NextResponse.json({ embedUrl }, { status: 200 });
+
+        // Return the embed URL and default filters
+        return NextResponse.json({ embedUrl, defaultFilters }, { status: 200 });
     } catch (error) {
         console.error("Error fetching dashboard URL:", error);
         return NextResponse.json({ error: "Failed to fetch dashboard URL" }, { status: 500 });
