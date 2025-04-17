@@ -1,3 +1,4 @@
+
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
@@ -29,70 +30,119 @@ const sdk = LookerNodeSDK.init40(
 async function authenticate() {
     try {
         const session = await sdk.authSession.login();
+
         console.log("Looker SDK authenticated successfully!");
     } catch (error) {
         console.error("Looker Authentication Failed:", error);
         throw error; // Stop execution if authentication fails
     }
-}
+};
+
 
 export async function GET(request: Request) {
     try {
-        console.log('__________________________________________________________');
-        // Parse query parameters from the request
         const { searchParams } = new URL(request.url);
-        const filters = Object.fromEntries(searchParams.entries());
-
-        await authenticate(); // Authenticate with Looker
-
-        // Specify the Dashboard ID
-        const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX";
-
-        // Fetch dashboard details
+        const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX"; // Hardcoded for testing; replace with searchParams.get("dashboard_id");
+        await authenticate();
         const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
 
-        if (!dashboard) {
-            return NextResponse.json({ error: "Dashboard not found" }, { status: 404 });
-        }
-
-        // console.log('dashboard filters are ', dashboard.dashboard_filters);
-
-        // Extract filter names from dashboard.dashboard_filters
+        // Extract default filters from the dashboard
         const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
             name: filter.name,
             title: filter.title,
             type: filter.type,
             dimension: filter.dimension,
             allow_multiple_values: filter.allow_multiple_values,
-            required: filter.required
+            required: filter.required,
         })) || [];
 
-        // List of filters to hide (based on your requirements)
-        const filtersToHide = defaultFilters.map(filter => filter.name);
+        // Use hardcoded model and view since dashboard tiles may not always have them
+        const model = 'supply_chain'; 
+        const view = 'all_pos_v1';  
 
-        // Construct the embed URL with filters
+        if (!model || !view) {
+            throw new Error("Model or View is missing.");
+        }
+
+        // Fetch distinct values for each unique filter dimension
+        const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
+
+        const dimensionValuesMap = await Promise.all(
+            uniqueDimensions.map(async (dimension) => {
+                if (!dimension) return { dimension, values: [] };
+
+                try {
+                    
+                    const queryPayload = {
+                        model,
+                        view,
+                        fields: [dimension],
+                        sorts: [`${dimension} desc`],
+                        limit: "5000",
+                    };
+
+                    const query = await sdk.ok(sdk.create_query(queryPayload));
+                    if (!query.id) {
+                        throw new Error(`Query ID is undefined for dimension ${dimension}`);
+                    }
+
+                    const queryResult = await sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
+
+                    // Parse the query result
+                    const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+                    const allValues = parsedValues
+                        .map((row: Record<string, any>) => row[dimension as string])
+                        .filter((value: any) => value !== null && value !== undefined)
+                        .map((value: any) => String(value));
+
+                    const valueCounts: Record<string, number> = {};
+                    allValues.forEach((value: string) => {
+                        valueCounts[value] = (valueCounts[value] || 0) + 1;
+                    });
+
+                    const sortedValues = Object.entries(valueCounts)
+                        .sort(([, countA], [, countB]) => countB - countA)
+                        .map(([value, count]) => `${value} (${count})`)
+                        .slice(0, 5);
+
+                    return { dimension, values: sortedValues };
+                } catch (queryError) {
+                    console.error(`Error fetching values for dimension ${dimension}:`, queryError);
+                    return { dimension, values: [] }; // Return empty values for missing views
+                }
+            })
+        );
+
+        // Combine default filters with their corresponding values
+        const filtersWithValues = defaultFilters.map(filter => {
+            const dimensionData = dimensionValuesMap.find(d => d.dimension === filter.dimension);
+            return {
+                ...filter,
+                values: dimensionData?.values || [],
+            };
+        });
+
+        // Construct the embed URL with query parameters
+        const filtersFromRequest = Object.fromEntries(searchParams.entries());
         let queryParams = '';
-        const filterParams = Object.keys(filters).length > 0 
-            ? `${new URLSearchParams(filters).toString().replace(/%2B/g, '+')}` 
+        const filterParams = Object.keys(filtersFromRequest).length > 0
+            ? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`
             : '';
-
-        // Add hide_filter parameters for each filter to hide
+        const filtersToHide = defaultFilters.map(filter => filter.name);
         const hideFilterParams = filtersToHide
-        .filter(filter => filter != null) // Ensure filter is not null or undefined
-        .map(filter => `hide_filter=${filter.replace(/\s+/g, '+').replace(/\//g, '%2F')}`)
-        .join('&');
-
-        // Combine filterParams and hideFilterParams
+            .filter(filter => filter != null)
+            .map(filter => `hide_filter=${filter.replace(/\s+/g, '+').replace(/\//g, '%2F')}`)
+            .join('&');
         queryParams = filterParams ? `?${filterParams}&${hideFilterParams}` : `?${hideFilterParams}`;
 
         const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}${queryParams}`;
 
-        console.log('embedUrl is ', embedUrl);
-
-        // Return the embed URL and default filters
-        return NextResponse.json({ embedUrl, defaultFilters }, { status: 200 });
+        return NextResponse.json({ embedUrl, filters: filtersWithValues }, { status: 200 });
     } catch (error) {
-        console.error("Error fetching dashboard URL:", error);
-        return NextResponse.json({ error: "Failed to fetch dashboard URL" }, { status: 500 });
+        console.error("Error fetching filter values:", error);
+        return NextResponse.json(
+            { error: "Failed to fetch filter values" },
+            { status: 500 }
+        );
     }
 }
