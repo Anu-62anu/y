@@ -8,6 +8,7 @@ export default function PurchaseOrderDashboard() {
     const [error, setError] = useState<string | null>(null);
     const [filters, setFilters] = useState<{ [key: string]: string }>({});
     const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
+    const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.po_count");
 
     // Function to fetch the dashboard URL and default filters
     const fetchDashboard = async () => {
@@ -15,8 +16,8 @@ export default function PurchaseOrderDashboard() {
             setLoading(true);
             setError(null);
 
-            // Fetch the dashboard URL and default filters
-            const response = await fetch("/api/looker/purchase_order", {
+            // Fetch the dashboard URL and default filters with the selected measure
+            const response = await fetch(`/api/looker/purchase_order?measure=${selectedMeasure}`, {
                 method: "GET",
                 headers: { "Content-Type": "application/json" },
             });
@@ -51,7 +52,7 @@ export default function PurchaseOrderDashboard() {
     // Initial fetch of the dashboard URL and default filters
     useEffect(() => {
         fetchDashboard();
-    }, []);
+    }, [selectedMeasure]); // Re-fetch when the selected measure changes
 
     // Handle filter input changes
     const handleFilterInputChange = (filterName: string, value: string) => {
@@ -67,8 +68,8 @@ export default function PurchaseOrderDashboard() {
             // Construct the query string from the current filter values
             const queryString = new URLSearchParams(filters).toString();
 
-            // Append the query string to the API endpoint
-            const apiUrl = `/api/looker/purchase_order${queryString ? `?${queryString}` : ""}`;
+            // Append the query string and selected measure to the API endpoint
+            const apiUrl = `/api/looker/purchase_order?measure=${selectedMeasure}${queryString ? `&${queryString}` : ""}`;
             const response = await fetch(apiUrl, {
                 method: "GET",
                 headers: { "Content-Type": "application/json" },
@@ -103,6 +104,25 @@ export default function PurchaseOrderDashboard() {
                 {/* Filters section (20%) */}
                 <div className="w-[300px] bg-white shadow-md rounded-lg border border-gray-200 p-4 overflow-y-auto max-h-[calc(100vh-100px)]">
                     <h2 className="text-lg font-semibold mb-4">Filters</h2>
+
+                    {/* Measure Selector */}
+                    <div className="mb-4">
+                        <label className="block mb-2">
+                            <span>Select Measure:</span>
+                            <select
+                                value={selectedMeasure}
+                                onChange={(e) => setSelectedMeasure(e.target.value)}
+                                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-blue-500"
+                            >
+                                <option value="base_explore.po_count">base_explore.po_count</option>
+                                <option value="base_explore.total_spend">base_explore.total_spend</option>
+                                <option value="base_explore.volume">base_explore.volume</option>
+                                <option value="base_explore.po_last_dispatched">base_explore.po_last_dispatched</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    {/* Filter Inputs */}
                     <div>
                         {defaultFilters && defaultFilters.length > 0 ? (
                             defaultFilters.map((filter) => (
@@ -144,6 +164,8 @@ export default function PurchaseOrderDashboard() {
                             <p className="text-sm text-gray-500">No filters available</p>
                         )}
                     </div>
+
+                    {/* Update Button */}
                     <button
                         onClick={updateDashboard}
                         className="mt-4 w-full bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none focus:bg-blue-600"
