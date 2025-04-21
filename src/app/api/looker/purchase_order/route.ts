@@ -42,7 +42,21 @@ async function authenticate() {
 export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
-        const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX"; // Hardcoded for testing; replace with searchParams.get("dashboard_id");
+        const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX"; 
+        const selectedMeasure = searchParams.get("measure") || "base_explore.po_count"; 
+
+        console.log('selected measure ', selectedMeasure);
+        // Validate the selected measure
+        const allowedMeasures = [
+            "base_explore.po_count",
+            "base_explore.total_spend",
+            "base_explore.volume",
+            "base_explore.po_last_dispatched",
+        ];
+        if (!allowedMeasures.includes(selectedMeasure)) {
+            throw new Error(`Invalid measure: ${selectedMeasure}`);
+        }
+
         await authenticate();
         const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
 
@@ -57,8 +71,8 @@ export async function GET(request: Request) {
         })) || [];
 
         // Use hardcoded model and view since dashboard tiles may not always have them
-        const model = 'supply_chain'; 
-        const view = 'all_pos_v1';  
+        const model = 'supply_chain';
+        const view = 'all_pos_v1';
 
         if (!model || !view) {
             throw new Error("Model or View is missing.");
@@ -66,19 +80,19 @@ export async function GET(request: Request) {
 
         // Fetch distinct values for each unique filter dimension
         const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
+        // console.log('Unique Dimensions:', uniqueDimensions);
 
         const dimensionValuesMap = await Promise.all(
             uniqueDimensions.map(async (dimension) => {
                 if (!dimension) return { dimension, values: [] };
 
                 try {
-                    
                     const queryPayload = {
                         model,
                         view,
-                        fields: [dimension],
-                        sorts: [`${dimension} desc`],
-                        limit: "5000",
+                        fields: [dimension, selectedMeasure], // Use the selected measure
+                        sorts: [`${selectedMeasure} desc`], // Sort by the selected measure
+                        limit: "5", // Limit to top 5 values
                     };
 
                     const query = await sdk.ok(sdk.create_query(queryPayload));
@@ -88,24 +102,22 @@ export async function GET(request: Request) {
 
                     const queryResult = await sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
 
+                    // console.log('Query Results:', queryResult);
+
                     // Parse the query result
                     const parsedValues = Array.isArray(queryResult) ? queryResult : [];
                     const allValues = parsedValues
-                        .map((row: Record<string, any>) => row[dimension as string])
-                        .filter((value: any) => value !== null && value !== undefined)
-                        .map((value: any) => String(value));
+                        .map((row: Record<string, any>) => ({
+                            value: String(row[dimension]),
+                            count: Number(row[selectedMeasure]) || 0, // Extract the selected measure
+                        }))
+                        .filter(({ value }) => value !== null && value !== undefined);
 
-                    const valueCounts: Record<string, number> = {};
-                    allValues.forEach((value: string) => {
-                        valueCounts[value] = (valueCounts[value] || 0) + 1;
-                    });
+                    // Format the values as "value (count)"
+                    const formattedValues = allValues.map(({ value, count }) => `${value} (${count})`);
 
-                    const sortedValues = Object.entries(valueCounts)
-                        .sort(([, countA], [, countB]) => countB - countA)
-                        .map(([value, count]) => `${value} (${count})`)
-                        .slice(0, 5);
 
-                    return { dimension, values: sortedValues };
+                    return { dimension, values: formattedValues };
                 } catch (queryError) {
                     console.error(`Error fetching values for dimension ${dimension}:`, queryError);
                     return { dimension, values: [] }; // Return empty values for missing views
@@ -136,6 +148,8 @@ export async function GET(request: Request) {
         queryParams = filterParams ? `?${filterParams}&${hideFilterParams}` : `?${hideFilterParams}`;
 
         const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}${queryParams}`;
+
+        // console.log('filterwith values are ',filtersWithValues)
 
         return NextResponse.json({ embedUrl, filters: filtersWithValues }, { status: 200 });
     } catch (error) {
