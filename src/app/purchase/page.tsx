@@ -10,6 +10,9 @@ export default function PurchaseOrderDashboard() {
     const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
     const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.po_count");
 
+    // Track selected filter values for the summary
+    const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
+
     // Function to fetch the dashboard URL and default filters
     const fetchDashboard = async () => {
         try {
@@ -38,6 +41,9 @@ export default function PurchaseOrderDashboard() {
                     return acc;
                 }, {});
                 setFilters(initialFilters);
+
+                // Reset selected filter values when fetching new filters
+                setSelectedFilterValues({});
             } else {
                 setError(data.error || "Failed to fetch dashboard URL");
             }
@@ -56,7 +62,22 @@ export default function PurchaseOrderDashboard() {
 
     // Handle filter input changes
     const handleFilterInputChange = (filterName: string, value: string) => {
-        setFilters((prevFilters) => ({ ...prevFilters, [filterName]: value }));
+        setFilters((prevFilters) => {
+            const updatedFilters = { ...prevFilters, [filterName]: value };
+
+            // Update selected filter values for the summary
+            const selectedValues = value
+                .split(",")
+                .map((v) => v.trim())
+                .filter((v) => v !== "");
+
+            setSelectedFilterValues((prevSelectedValues) => ({
+                ...prevSelectedValues,
+                [filterName]: selectedValues,
+            }));
+
+            return updatedFilters;
+        });
     };
 
     // Function to update the dashboard URL with selected filters
@@ -104,6 +125,24 @@ export default function PurchaseOrderDashboard() {
                 {/* Filters section (20%) */}
                 <div className="w-[300px] bg-white shadow-md rounded-lg border border-gray-200 p-4 overflow-y-auto max-h-[calc(100vh-100px)]">
                     <h2 className="text-lg font-semibold mb-4">Filters</h2>
+
+                    {/* Summary Section */}
+                    <div className="mb-4">
+                        <h2 className="text-lg font-bold mb-2">Summary</h2>
+                        <p className="text-sm">
+                            Filter values selected:
+                            {Object.keys(selectedFilterValues).length > 0 ? (
+                                Object.entries(selectedFilterValues).map(([column, values]) => (
+                                    <span key={column}>
+                                        {" "}
+                                        {values.length > 0 && `${values.join(", ")} for ${column}`}
+                                    </span>
+                                ))
+                            ) : (
+                                <span> None</span>
+                            )}
+                        </p>
+                    </div>
 
                     {/* Measure Selector */}
                     <div className="mb-4">
