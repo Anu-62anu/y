@@ -34,7 +34,7 @@ async function authenticate() {
         console.log("Looker SDK authenticated successfully!");
     } catch (error) {
         console.error("Looker Authentication Failed:", error);
-        throw error; // Stop execution if authentication fails
+        throw error; 
     }
 };
 
@@ -44,8 +44,15 @@ export async function GET(request: Request) {
         const { searchParams } = new URL(request.url);
         const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX"; 
         const selectedMeasure = searchParams.get("measure") || "base_explore.po_count"; 
-
+        const selectedColumns = searchParams.getAll("columns");
         console.log('selected measure ', selectedMeasure);
+        console.log('selected columnns are ',selectedColumns);
+
+        // Validate selected columns
+        if (!selectedColumns || selectedColumns.length === 0) {
+            throw new Error("No columns selected. Please select at least one column.");
+        }
+
         // Validate the selected measure
         const allowedMeasures = [
             "base_explore.po_count",
@@ -60,6 +67,9 @@ export async function GET(request: Request) {
         await authenticate();
         const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
 
+        console.log('dashboard is ', dashboard.id);
+        const dashboardId1 = "5"; 
+
         // Extract default filters from the dashboard
         const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
             name: filter.name,
@@ -70,7 +80,7 @@ export async function GET(request: Request) {
             required: filter.required,
         })) || [];
 
-        // Use hardcoded model and view since dashboard tiles may not always have them
+        
         const model = 'supply_chain';
         const view = 'all_pos_v1';
 
@@ -90,9 +100,9 @@ export async function GET(request: Request) {
                     const queryPayload = {
                         model,
                         view,
-                        fields: [dimension, selectedMeasure], // Use the selected measure
-                        sorts: [`${selectedMeasure} desc`], // Sort by the selected measure
-                        limit: "5", // Limit to top 5 values
+                        fields: [dimension,  selectedMeasure], 
+                        sorts: [`${selectedMeasure} desc`], 
+                        limit: "5",
                     };
 
                     const query = await sdk.ok(sdk.create_query(queryPayload));
@@ -124,6 +134,50 @@ export async function GET(request: Request) {
                 }
             })
         );
+
+        console.log('check 1');
+        // Update the tile with selected columns
+        const tileIdToUpdate = "69";  // in testing phase, tile id extracted from console (dashboard element)
+        const tiles = dashboard.dashboard_elements || [];
+        const tileToUpdate = tiles.find(tile => tile.id === tileIdToUpdate);
+
+        console.log('check 2');
+        if (!tileToUpdate) {
+            console.log('tile not exits')
+            throw new Error(`Tile with ID ${tileIdToUpdate} not found.`);
+        }
+
+        // console.log("Tile to update:", JSON.stringify(tileToUpdate, null, 2));
+        console.log("Tile fields before update:", tileToUpdate.query?.fields);
+        // Ensure the query object exists
+        if (!tileToUpdate.query) {
+            tileToUpdate.query = {
+                model: "supply_chain", 
+                view: "all_pos_v1",   
+                fields: [],           // Initialize fields as an empty array
+            };
+        }
+        console.log('check 3');
+        // Update the fields of the tile
+        const updatedFields = [...selectedColumns, selectedMeasure];
+        console.log('check 4');
+        tileToUpdate.query.fields = updatedFields;
+        console.log('check 5');
+        console.log("Tile fields after update:", tileToUpdate.query?.fields);
+
+        // Save the updated tile back to the dashboard
+        await sdk.ok(sdk.update_dashboard_element(tileIdToUpdate, tileToUpdate));
+        console.log('check 6');
+        // console.log("Dashboard object before update:", JSON.stringify(dashboard, null, 2));
+        try{
+            
+        await sdk.ok(sdk.update_dashboard(dashboardId1, dashboard));
+        }
+        catch (error){
+            console.error('error in check 7 ', error);
+        }
+        console.log('check 7');
+
 
         // Combine default filters with their corresponding values
         const filtersWithValues = defaultFilters.map(filter => {
