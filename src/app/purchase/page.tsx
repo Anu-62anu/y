@@ -9,9 +9,46 @@ export default function PurchaseOrderDashboard() {
     const [filters, setFilters] = useState<{ [key: string]: string }>({});
     const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
     const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.po_count");
-
-    // Track selected filter values for the summary
     const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
+
+    // Default column list
+    const defaultColumns = [
+        'base_explore.business_unit_po',
+        'base_explore.po_id',
+        'base_explore.po_line_nbr',
+        'base_explore.po_dt_date',
+        'base_explore.buyer_id',
+        'base_explore.hold_status',
+        'base_explore.po_status',
+        'base_explore.cancel_status',
+        'base_explore.disp_method',
+        'base_explore.qty_po',
+        'base_explore.recv_req',
+        'base_explore.item_id',
+        'base_explore.vendor_catalog',
+        'base_explore.mfg_catalog',
+        'base_explore.purchasing_uom',
+        'category_info_class.category_cd',
+        'base_explore.item_descr',
+        'base_explore.price_po',
+        'price_po_usd',
+        'base_explore.vendor_id',
+        'vendor_info.vendor_name',
+        'base_explore.vndr_loc',
+        'base_explore.req_id',
+        'base_explore.requestor_id',
+        'base_explore.deptid',
+        'department_info.dept_description',
+        'base_explore.account',
+        'base_explore.product',
+        'base_explore.project_id',
+        'base_explore.shipto_id',
+        'base_explore.business_unit_gl',
+        'vendor_idname'
+    ];
+
+    // State for column selection
+    const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
     // Function to fetch the dashboard URL and default filters
     const fetchDashboard = async () => {
@@ -19,19 +56,27 @@ export default function PurchaseOrderDashboard() {
             setLoading(true);
             setError(null);
 
-            // Fetch the dashboard URL and default filters with the selected measure
-            const response = await fetch(`/api/looker/purchase_order?measure=${selectedMeasure}`, {
+            // Construct query string with selected columns and filters
+            const queryString = new URLSearchParams({
+                measure: selectedMeasure,
+                ...filters, // Include filters
+            }).toString();
+
+            // Append selected columns as individual "columns" parameters
+            const columnsParam = selectedColumns.map(col => `columns=${col}`).join("&");
+            const fullQueryString = `${queryString}${columnsParam ? `&${columnsParam}` : ""}`;
+
+            // Fetch the dashboard URL and default filters with the selected measure, columns, and filters
+            const response = await fetch(`/api/looker/purchase_order?${fullQueryString}`, {
                 method: "GET",
                 headers: { "Content-Type": "application/json" },
             });
 
             const data = await response.json();
-
             if (response.ok) {
                 if (!data.embedUrl || !Array.isArray(data.filters)) {
                     throw new Error("Invalid response from the backend");
                 }
-
                 setLookerDashboardUrl(data.embedUrl);
                 setDefaultFilters(data.filters);
 
@@ -64,40 +109,42 @@ export default function PurchaseOrderDashboard() {
     const handleFilterInputChange = (filterName: string, value: string) => {
         setFilters((prevFilters) => {
             const updatedFilters = { ...prevFilters, [filterName]: value };
-
             // Update selected filter values for the summary
             const selectedValues = value
                 .split(",")
                 .map((v) => v.trim())
                 .filter((v) => v !== "");
-
             setSelectedFilterValues((prevSelectedValues) => ({
                 ...prevSelectedValues,
                 [filterName]: selectedValues,
             }));
-
             return updatedFilters;
         });
     };
 
-    // Function to update the dashboard URL with selected filters
+    // Function to update the dashboard URL with selected filters and columns
     const updateDashboard = async () => {
         try {
             setLoading(true);
             setError(null);
 
-            // Construct the query string from the current filter values
-            const queryString = new URLSearchParams(filters).toString();
+            // Construct query string with selected columns and filters
+            const queryString = new URLSearchParams({
+                measure: selectedMeasure,
+                ...filters, // Include filters
+            }).toString();
 
-            // Append the query string and selected measure to the API endpoint
-            const apiUrl = `/api/looker/purchase_order?measure=${selectedMeasure}${queryString ? `&${queryString}` : ""}`;
-            const response = await fetch(apiUrl, {
+            // Append selected columns as individual "columns" parameters
+            const columnsParam = selectedColumns.map(col => `columns=${col}`).join("&");
+            const fullQueryString = `${queryString}${columnsParam ? `&${columnsParam}` : ""}`;
+
+            // Fetch the dashboard URL with the updated filters and columns
+            const response = await fetch(`/api/looker/purchase_order?${fullQueryString}`, {
                 method: "GET",
                 headers: { "Content-Type": "application/json" },
             });
 
             const data = await response.json();
-
             if (response.ok) {
                 setLookerDashboardUrl(data.embedUrl);
             } else {
@@ -119,13 +166,11 @@ export default function PurchaseOrderDashboard() {
                     Back to Home
                 </Link>
             </div>
-
             {/* Split layout */}
             <div className="flex gap-4">
                 {/* Filters section (20%) */}
                 <div className="w-[300px] bg-white shadow-md rounded-lg border border-gray-200 p-4 overflow-y-auto max-h-[calc(100vh-100px)]">
                     <h2 className="text-lg font-semibold mb-4">Filters</h2>
-
                     {/* Summary Section */}
                     <div className="mb-4">
                         <h2 className="text-lg font-bold mb-2">Summary</h2>
@@ -142,6 +187,28 @@ export default function PurchaseOrderDashboard() {
                                 <span> None</span>
                             )}
                         </p>
+                    </div>
+
+                    {/* Column Selection */}
+                    <div className="mb-4">
+                        <h2 className="text-lg font-bold mb-2">Select Columns</h2>
+                        <select
+                            multiple
+                            value={selectedColumns}
+                            onChange={(e) =>
+                                setSelectedColumns(
+                                    Array.from(e.target.selectedOptions).map((option) => option.value)
+                                )
+                            }
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-blue-500"
+                            size={5} // Show 5 options at a time
+                        >
+                            {defaultColumns.map((column) => (
+                                <option key={column} value={column}>
+                                    {column}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
                     {/* Measure Selector */}
