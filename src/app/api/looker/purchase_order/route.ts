@@ -34,19 +34,22 @@ async function authenticate() {
         console.log("Looker SDK authenticated successfully!");
     } catch (error) {
         console.error("Looker Authentication Failed:", error);
-        throw error; 
+        throw error; // Stop execution if authentication fails
     }
 };
 
 
+
 export async function GET(request: Request) {
     try {
+
+        console.log('__________________________________________________________________________')
         const { searchParams } = new URL(request.url);
         const dashboardId = "Z16SeTxnSgfbm6PPMUGHjX"; 
         const selectedMeasure = searchParams.get("measure") || "base_explore.po_count"; 
         const selectedColumns = searchParams.getAll("columns");
-        console.log('selected measure ', selectedMeasure);
-        console.log('selected columnns are ',selectedColumns);
+        // console.log('Selected measure:', selectedMeasure);
+        // console.log('Selected columns:', selectedColumns);
 
         // Validate selected columns
         if (!selectedColumns || selectedColumns.length === 0) {
@@ -67,8 +70,7 @@ export async function GET(request: Request) {
         await authenticate();
         const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
 
-        console.log('dashboard is ', dashboard.id);
-        const dashboardId1 = "5"; 
+        // console.log('Dashboard ID:', dashboard.id);
 
         // Extract default filters from the dashboard
         const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
@@ -80,7 +82,6 @@ export async function GET(request: Request) {
             required: filter.required,
         })) || [];
 
-        
         const model = 'supply_chain';
         const view = 'all_pos_v1';
 
@@ -90,8 +91,6 @@ export async function GET(request: Request) {
 
         // Fetch distinct values for each unique filter dimension
         const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
-        // console.log('Unique Dimensions:', uniqueDimensions);
-
         const dimensionValuesMap = await Promise.all(
             uniqueDimensions.map(async (dimension) => {
                 if (!dimension) return { dimension, values: [] };
@@ -100,7 +99,7 @@ export async function GET(request: Request) {
                     const queryPayload = {
                         model,
                         view,
-                        fields: [dimension,  selectedMeasure], 
+                        fields: [dimension, selectedMeasure], 
                         sorts: [`${selectedMeasure} desc`], 
                         limit: "5",
                     };
@@ -112,72 +111,88 @@ export async function GET(request: Request) {
 
                     const queryResult = await sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
 
-                    // console.log('Query Results:', queryResult);
-
-                    // Parse the query result
                     const parsedValues = Array.isArray(queryResult) ? queryResult : [];
                     const allValues = parsedValues
                         .map((row: Record<string, any>) => ({
                             value: String(row[dimension]),
-                            count: Number(row[selectedMeasure]) || 0, // Extract the selected measure
+                            count: Number(row[selectedMeasure]) || 0,
                         }))
                         .filter(({ value }) => value !== null && value !== undefined);
 
-                    // Format the values as "value (count)"
                     const formattedValues = allValues.map(({ value, count }) => `${value} (${count})`);
-
-
                     return { dimension, values: formattedValues };
                 } catch (queryError) {
                     console.error(`Error fetching values for dimension ${dimension}:`, queryError);
-                    return { dimension, values: [] }; // Return empty values for missing views
+                    return { dimension, values: [] };
                 }
             })
         );
 
-        console.log('check 1');
+        console.log('Check 1');
         // Update the tile with selected columns
-        const tileIdToUpdate = "69";  // in testing phase, tile id extracted from console (dashboard element)
+        const tileIdToUpdate = "69"; // Tile ID extracted from dashboard element
         const tiles = dashboard.dashboard_elements || [];
         const tileToUpdate = tiles.find(tile => tile.id === tileIdToUpdate);
 
-        console.log('check 2');
+        console.log('Check 2');
         if (!tileToUpdate) {
-            console.log('tile not exits')
+            console.log('Tile does not exist');
             throw new Error(`Tile with ID ${tileIdToUpdate} not found.`);
         }
 
-        // console.log("Tile to update:", JSON.stringify(tileToUpdate, null, 2));
-        console.log("Tile fields before update:", tileToUpdate.query?.fields);
-        // Ensure the query object exists
-        if (!tileToUpdate.query) {
-            tileToUpdate.query = {
-                model: "supply_chain", 
-                view: "all_pos_v1",   
-                fields: [],           // Initialize fields as an empty array
-            };
-        }
-        console.log('check 3');
-        // Update the fields of the tile
+        // console.log("Tile fields before update:", tileToUpdate.query?.fields);
+
+        // Create a new query with selected fields
         const updatedFields = [...selectedColumns, selectedMeasure];
-        console.log('check 4');
-        tileToUpdate.query.fields = updatedFields;
-        console.log('check 5');
-        console.log("Tile fields after update:", tileToUpdate.query?.fields);
-
-        // Save the updated tile back to the dashboard
-        await sdk.ok(sdk.update_dashboard_element(tileIdToUpdate, tileToUpdate));
-        console.log('check 6');
-        // console.log("Dashboard object before update:", JSON.stringify(dashboard, null, 2));
-        try{
+        const newQueryPayload = {
+            model: "supply_chain", 
+            view: "all_pos_v1",   
+            fields: updatedFields, // Use selected fields
             
-        await sdk.ok(sdk.update_dashboard(dashboardId1, dashboard));
-        }
-        catch (error){
-            console.error('error in check 7 ', error);
-        }
-        console.log('check 7');
+        };
 
+        const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
+        if (!newQuery.id) {
+            throw new Error("Failed to create a new query for the tile.");
+        }
+
+        // Assign the new query to the tile
+        tileToUpdate.query = newQuery;
+        tileToUpdate.query_id = newQuery.id; // Link the new query to the tile
+        console.log("Tile fields after update:", updatedFields);
+
+        // Update visualization type to table
+        tileToUpdate.result_maker = {
+            ...tileToUpdate.result_maker,
+            vis_config: {
+                type: 'looker_grid', // Set visualization type to table
+            },
+        };
+
+        console.log('check 3');
+        // Save the updated tile back to the dashboard
+        await sdk.ok(
+            sdk.update_dashboard_element(
+              tileIdToUpdate, // dashboard_element_id
+              {
+                title: 'Purchase Orders',
+                type: 'looker_grid',
+                query: newQuery,
+                // result_maker: {
+                //   vis_config: {
+                //     type: 'looker_grid',
+                //   },
+                // },
+              }
+            )
+          );
+          
+          
+        console.log('Check 6');
+
+        // Update the dashboard with the modified tile
+        await sdk.ok(sdk.update_dashboard("5", dashboard));
+        console.log('Check 7');
 
         // Combine default filters with their corresponding values
         const filtersWithValues = defaultFilters.map(filter => {
@@ -203,7 +218,15 @@ export async function GET(request: Request) {
 
         const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}${queryParams}`;
 
-        // console.log('filterwith values are ',filtersWithValues)
+
+        
+        console.log('Dashboard elements:', dashboard.dashboard_elements?.map(el => ({ id: el.id, title: el.title })));
+        
+        const tile = dashboard.dashboard_elements?.find(t => t.id?.toString() === '69');
+        
+        // console.log("Tile query after update:", JSON.stringify(tileToUpdate.query, null, 2));
+
+
 
         return NextResponse.json({ embedUrl, filters: filtersWithValues }, { status: 200 });
     } catch (error) {
