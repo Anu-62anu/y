@@ -128,71 +128,71 @@ export async function GET(request: Request) {
             })
         );
 
-        console.log('Check 1');
-        // Update the tile with selected columns
-        const tileIdToUpdate = "69"; // Tile ID extracted from dashboard element
-        const tiles = dashboard.dashboard_elements || [];
-        const tileToUpdate = tiles.find(tile => tile.id === tileIdToUpdate);
+        // console.log('Check 1');
+        // // Update the tile with selected columns
+        // const tileIdToUpdate = "69"; // Tile ID extracted from dashboard element
+        // const tiles = dashboard.dashboard_elements || [];
+        // const tileToUpdate = tiles.find(tile => tile.id === tileIdToUpdate);
 
-        console.log('Check 2');
-        if (!tileToUpdate) {
-            console.log('Tile does not exist');
-            throw new Error(`Tile with ID ${tileIdToUpdate} not found.`);
-        }
+        // console.log('Check 2');
+        // if (!tileToUpdate) {
+        //     console.log('Tile does not exist');
+        //     throw new Error(`Tile with ID ${tileIdToUpdate} not found.`);
+        // }
 
-        // console.log("Tile fields before update:", tileToUpdate.query?.fields);
+        // // console.log("Tile fields before update:", tileToUpdate.query?.fields);
 
-        // Create a new query with selected fields
-        const updatedFields = [...selectedColumns, selectedMeasure];
-        const newQueryPayload = {
-            model: "supply_chain", 
-            view: "all_pos_v1",   
-            fields: updatedFields, // Use selected fields
+        // // Create a new query with selected fields
+        // const updatedFields = [...selectedColumns, selectedMeasure];
+        // const newQueryPayload = {
+        //     model: "supply_chain", 
+        //     view: "all_pos_v1",   
+        //     fields: updatedFields, // Use selected fields
             
-        };
+        // };
 
-        const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
-        if (!newQuery.id) {
-            throw new Error("Failed to create a new query for the tile.");
-        }
+        // const newQuery = await sdk.ok(sdk.create_query(newQueryPayload));
+        // if (!newQuery.id) {
+        //     throw new Error("Failed to create a new query for the tile.");
+        // }
 
-        // Assign the new query to the tile
-        tileToUpdate.query = newQuery;
-        tileToUpdate.query_id = newQuery.id; // Link the new query to the tile
-        console.log("Tile fields after update:", updatedFields);
+        // // Assign the new query to the tile
+        // tileToUpdate.query = newQuery;
+        // tileToUpdate.query_id = newQuery.id; // Link the new query to the tile
+        // console.log("Tile fields after update:", updatedFields);
 
-        // Update visualization type to table
-        tileToUpdate.result_maker = {
-            ...tileToUpdate.result_maker,
-            vis_config: {
-                type: 'looker_grid', // Set visualization type to table
-            },
-        };
+        // // Update visualization type to table
+        // tileToUpdate.result_maker = {
+        //     ...tileToUpdate.result_maker,
+        //     vis_config: {
+        //         type: 'looker_grid', // Set visualization type to table
+        //     },
+        // };
 
-        console.log('check 3');
-        // Save the updated tile back to the dashboard
-        await sdk.ok(
-            sdk.update_dashboard_element(
-              tileIdToUpdate, // dashboard_element_id
-              {
-                title: 'Purchase Orders',
-                type: 'looker_grid',
-                query: newQuery,
-                // result_maker: {
-                //   vis_config: {
-                //     type: 'looker_grid',
-                //   },
-                // },
-              }
-            )
-          );
+        // console.log('check 3');
+        // // Save the updated tile back to the dashboard
+        // await sdk.ok(
+        //     sdk.update_dashboard_element(
+        //       tileIdToUpdate, // dashboard_element_id
+        //       {
+        //         title: 'Purchase Orders',
+        //         type: 'looker_grid',
+        //         query: newQuery,
+        //         // result_maker: {
+        //         //   vis_config: {
+        //         //     type: 'looker_grid',
+        //         //   },
+        //         // },
+        //       }
+        //     )
+        //   );
           
           
-        console.log('Check 6');
+        // console.log('Check 6');
 
-        // Update the dashboard with the modified tile
-        await sdk.ok(sdk.update_dashboard("5", dashboard));
-        console.log('Check 7');
+        // // Update the dashboard with the modified tile
+        // await sdk.ok(sdk.update_dashboard("5", dashboard));
+        // console.log('Check 7');
 
         // Combine default filters with their corresponding values
         const filtersWithValues = defaultFilters.map(filter => {
@@ -220,9 +220,9 @@ export async function GET(request: Request) {
 
 
         
-        console.log('Dashboard elements:', dashboard.dashboard_elements?.map(el => ({ id: el.id, title: el.title })));
+        // console.log('Dashboard elements:', dashboard.dashboard_elements?.map(el => ({ id: el.id, title: el.title })));
         
-        const tile = dashboard.dashboard_elements?.find(t => t.id?.toString() === '69');
+        // const tile = dashboard.dashboard_elements?.find(t => t.id?.toString() === '69');
         
         // console.log("Tile query after update:", JSON.stringify(tileToUpdate.query, null, 2));
 
