@@ -41,7 +41,13 @@ export async function POST(request: Request) {
     try {
         console.log('_______________________________________________________________________________________');
         const { searchParams } = new URL(request.url);
-        const selectedColumns = ['base_explore.business_unit_po', 'base_explore.po_id'];
+        // Get selected columns from request body
+        
+        const selectedColumns = searchParams.getAll("columns") || ['base_explore.business_unit_po', 'base_explore.po_id'];
+
+        console.log('Selected Columns:', selectedColumns);
+
+        // const selectedColumns = ['base_explore.business_unit_po', 'base_explore.po_id'];
 
         const originalDashboardId = "5";
         const targetFolderId = "30";
@@ -56,9 +62,10 @@ export async function POST(request: Request) {
         console.log('check 2');
         // Step 2: Clone the dashboard structure (basic metadata)
         const newDashboard = await sdk.ok(sdk.create_dashboard({
-            title: `${originalDashboard.title} (Custom Copy)`,
+            title: `${originalDashboard.title} (Custom Copy)_${Date.now()}`,
             description: originalDashboard.description,
             folder_id: targetFolderId,
+            
         }));
 
         console.log('check 3');
@@ -102,6 +109,7 @@ export async function POST(request: Request) {
                 query_id: queryIdToUse,
                 look_id: element.id === tileToModifyId ? undefined : element.look_id,
                 merge_result_id: element.merge_result_id,
+                
             };
 
             // Log the dashboard element body for debugging
@@ -111,7 +119,7 @@ export async function POST(request: Request) {
             await sdk.ok(
                 sdk.create_dashboard_element({
                   body: dashboardElementBody
-                })
+                } )
               );
 
             console.log('check 5');
@@ -169,7 +177,6 @@ export async function POST(request: Request) {
         );
     }
 }
-
 
 // import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 // import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
