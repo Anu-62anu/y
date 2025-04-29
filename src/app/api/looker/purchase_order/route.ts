@@ -37,133 +37,138 @@ async function authenticate() {
     }
 };
 
-
-export async function PUT(request: Request) {
+export async function POST(request: Request) {
     try {
-
         console.log('_______________________________________________________________________________________');
         const { searchParams } = new URL(request.url);
-        const body = await request.json(); // Parse the JSON body for selected columns and measure
+        const selectedColumns = ['base_explore.business_unit_po', 'base_explore.po_id'];
 
-        const dashboardId = "5"; // ID of the dashboard containing the tile
-        const tileIdToUpdate = "69"; // ID of the tile to update
-        const selectedMeasure = body.measure || "base_explore.po_count"; // Default measure
-        // const selectedColumns = body.columns || []; // Selected columns from the request body
-
-        const selectedColumns = ['base_explore.business_unit_po',
-        'base_explore.po_id',];
-
-        // Validate selected columns
-        if (!selectedColumns || selectedColumns.length === 0) {
-            throw new Error("No columns selected. Please select at least one column.");
-        }
-
-        // Validate the selected measure
-        const allowedMeasures = [
-            "base_explore.po_count",
-            "base_explore.total_spend",
-            "base_explore.volume",
-            "base_explore.po_last_dispatched",
-        ];
-        if (!allowedMeasures.includes(selectedMeasure)) {
-            throw new Error(`Invalid measure: ${selectedMeasure}`);
-        }
-
-        // Fetch the dashboard to get its current state
-        const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
+        const originalDashboardId = "5";
+        const targetFolderId = "30";
+        const tileToModifyId = "69";
 
         console.log('check 1');
-        // Extract tiles from the dashboard
-        const tiles = dashboard.dashboard_elements || [];
-        const tileToUpdate = tiles.find(tile => tile.id === tileIdToUpdate);
+
+        // Step 1: Get original dashboard
+        const originalDashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
+        const originalDashboardElements = await sdk.ok(sdk.dashboard_dashboard_elements(originalDashboardId));
 
         console.log('check 2');
-        if (!tileToUpdate) {
-            throw new Error(`Tile with ID ${tileIdToUpdate} not found.`);
-        }
-
-        // console.log("Tile fields before update:", tileToUpdate.query?.fields);
-
-        // Ensure the query object exists
-        if (!tileToUpdate.query) {
-            tileToUpdate.query = {
-                model: "supply_chain", 
-                view: "all_pos_v1",    
-                fields: [],            
-            };
-        }
-
+        // Step 2: Clone the dashboard structure (basic metadata)
+        const newDashboard = await sdk.ok(sdk.create_dashboard({
+            title: `${originalDashboard.title} (Custom Copy)`,
+            description: originalDashboard.description,
+            folder_id: targetFolderId,
+        }));
 
         console.log('check 3');
-        // Update the fields of the tile
-        const updatedFields = [...selectedColumns];
-        tileToUpdate.query.fields = updatedFields;
+        // Step 3: Loop through tiles and re-create them on new dashboard
+        for (const element of originalDashboardElements) {
+            let queryIdToUse = element.query_id;
 
-        console.log('check 4');
-        // Update the result_maker.query.fields
-        if (tileToUpdate.result_maker && tileToUpdate.result_maker.query) {
-            tileToUpdate.result_maker.query.fields = updatedFields;
+            console.log('in for loop, with element id ',element.id);
+            // If this is the tile you want to modify
+            if (element.id === tileToModifyId) {
+                const originalQuery = await sdk.ok(sdk.query(element.query_id!));
+
+                const {
+                    id,           // Remove original query ID
+                    client_id,    // Remove original client ID
+                    slug,         // Optional: remove slug too
+                    ...restOfOriginalQuery
+                } = originalQuery;
+                
+                const newQuery = await sdk.ok(
+                    sdk.create_query({
+                        ...restOfOriginalQuery,
+                        fields: selectedColumns,   // your modified columns
+                        client_id: `custom_client_id_${Date.now()}`,  // optional: set a custom one if needed
+                    })
+                );
+                
+                console.log("New query created with ID:", newQuery.id);
+
+                queryIdToUse = newQuery.id!;
+                console.log('check 4');
+            }
+
+            // Prepare the dashboard element body
+            const dashboardElementBody = {
+                dashboard_id: newDashboard.id,
+                type: element.type,
+                title: element.title,
+                subtitle_text: element.subtitle_text,
+                body_text: element.body_text,
+                query_id: queryIdToUse,
+                look_id: element.id === tileToModifyId ? undefined : element.look_id,
+                merge_result_id: element.merge_result_id,
+            };
+
+            // Log the dashboard element body for debugging
+            console.log('Dashboard element body:', dashboardElementBody);
+
+            // Create the dashboard element
+            await sdk.ok(
+                sdk.create_dashboard_element({
+                  body: dashboardElementBody
+                })
+              );
+
             console.log('check 5');
         }
 
-        console.log('check 6');
+        const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${newDashboard.slug || newDashboard.id}`;
 
-
-        // Update expanded_share_url and url
-        const updatedExpandedShareUrl = `https://lookerdev.northwell.edu/explore/supply_chain/all_pos_v1?fields=${updatedFields.join(",")}&sorts=base_explore.po_dt_date+desc&limit=5000&column_limit=50&vis=%7B%22show_view_names%22%3Afalse%2C%22show_row_numbers%22%3Atrue%2C%22truncate_column_names%22%3Afalse%2C%22hide_totals%22%3Afalse%2C%22hide_row_totals%22%3Afalse%2C%22table_theme%22%3A%22editable%22%2C%22limit_displayed_rows%22%3Afalse%2C%22enable_conditional_formatting%22%3Afalse%2C%22conditional_formatting_include_totals%22%3Afalse%2C%22conditional_formatting_include_nulls%22%3Afalse%2C%22type%22%3A%22table%22%2C%22defaults_version%22%3A1%7D&filter_config=%7B%7D&origin=share-expanded`;
-        const updatedUrl = `/explore/supply_chain/all_pos_v1?fields=${updatedFields.join(",")}&sorts=base_explore.po_dt_date+desc&limit=5000&column_limit=50&vis=%7B%22show_view_names%22%3Afalse%2C%22show_row_numbers%22%3Atrue%2C%22truncate_column_names%22%3Afalse%2C%22hide_totals%22%3Afalse%2C%22hide_row_totals%22%3Afalse%2C%22table_theme%22%3A%22editable%22%2C%22limit_displayed_rows%22%3Afalse%2C%22enable_conditional_formatting%22%3Afalse%2C%22conditional_formatting_include_totals%22%3Afalse%2C%22conditional_formatting_include_nulls%22%3Afalse%2C%22type%22%3A%22table%22%2C%22defaults_version%22%3A1%7D&filter_config=%7B%7D`;
-
-        if (tileToUpdate.query) {
-            tileToUpdate.query.expanded_share_url = updatedExpandedShareUrl;
-            tileToUpdate.query.url = updatedUrl;
-            console.log('check 7');
-        }
-
-        if (tileToUpdate.result_maker && tileToUpdate.result_maker.query) {
-            tileToUpdate.result_maker.query.expanded_share_url = updatedExpandedShareUrl;
-            tileToUpdate.result_maker.query.url = updatedUrl;
-            console.log('check 8');
-        }
-
-        console.log("Tile fields after update:", tileToUpdate.query?.fields);
-
-        // Prepare the updated tile data
-        const updatedTileData = {
-            query: tileToUpdate.query, 
-            result_maker: tileToUpdate.result_maker, 
-        };
-
-        // Save the updated tile back to the dashboard
-        await sdk.ok(
-            sdk.update_dashboard_element(tileIdToUpdate, updatedTileData)
-        );
-
-
-        console.log("Tile updated successfully!");
-
-        // Update the dashboard to reflect changes
-        await sdk.ok(sdk.update_dashboard(dashboardId, dashboard));
-        console.log("Dashboard updated successfully!");
-
-        // console.log("updated dashboard :", JSON.stringify(dashboard, null, 2));
-
-        // Generate the embed URL with updated fields
-        const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${dashboard.slug || dashboard.id}?fields=${updatedFields.join(",")}`;
         console.log('embedurl is ', embedUrl);
+        return NextResponse.json({ embedUrl }, { status: 200 });
 
+    }  catch (error: unknown) {
+        let errorMessage = "An unknown error occurred";
+        let validationErrors: string[] = [];
+    
+        if (error instanceof Error) {
+            // Standard Error object
+            errorMessage = error.message;
+    
+            // Try to get Looker SDK-style validation errors
+            if ('errors' in error && Array.isArray(error.errors)) {
+                validationErrors = error.errors.map((e: any) =>
+                    e.message ? `Validation Error: ${e.message}` : `Unknown validation error`
+                );
+            }
+        } else if (typeof error === 'object' && error !== null) {
+            // Non-Error object with message
+            if ('message' in error) {
+                errorMessage = String(error.message);
+            }
+    
+            if ('errors' in error && Array.isArray(error.errors)) {
+                validationErrors = error.errors.map((e: any) =>
+                    e.message ? `Validation Error: ${e.message}` : `Unknown validation error`
+                );
+            }
+        } else {
+            // Fallback for primitive types
+            errorMessage = String(error);
+        }
+    
+        console.error("Error Message:", errorMessage);
+        if (validationErrors.length > 0) {
+            console.error("Validation Errors:");
+            validationErrors.forEach((msg, i) => {
+                console.error(`  ${i + 1}. ${msg}`);
+            });
+        }
+    
         return NextResponse.json(
-            { message: "Tile updated successfully!", embedUrl },
-            { status: 200 }
-        );
-    } catch (error) {
-        console.error("Error updating tile:", error);
-        return NextResponse.json(
-            { error: "Failed to update tile", details: error },
+            {
+                error: errorMessage,
+                validationErrors,
+            },
             { status: 500 }
         );
     }
 }
-
 
 
 // import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
