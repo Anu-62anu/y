@@ -1,4 +1,3 @@
-
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -11,6 +10,7 @@ export default function PurchaseOrderDashboard() {
     const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
     const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.po_count");
     const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
+    const [currentDashboardId, setCurrentDashboardId] = useState<string | null>(null);
 
     // Default column list
     const defaultColumns = [
@@ -52,20 +52,39 @@ export default function PurchaseOrderDashboard() {
     const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
     // Function to fetch the dashboard URL and default filters
-    const fetchDashboard = async () => {
+    const fetchDashboard = async (dashboardUpdateStatus: boolean = false) => {
         try {
             setLoading(true);
             setError(null);
 
+            const filtersToApply = Object.entries(filters).reduce((acc, [filterName, value]) => {
+                const filter = defaultFilters.find(f => f.name === filterName);
+                if (filter && value) {
+                  acc[filter.dimension] = value; //  use dimension for filtering
+                }
+                return acc;
+              }, {} as Record<string, string>);
+
             // Construct query string with selected columns and filters
             const queryString = new URLSearchParams({
                 measure: selectedMeasure,
-                ...filters, // Include filters
-            }).toString();
+                ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
+                ...filtersToApply, // Include filters
+            });
 
-            // Append selected columns as individual "columns" parameters
-            const columnsParam = selectedColumns.map(col => `columns=${col}`).join("&");
-            const fullQueryString = `${queryString}${columnsParam ? `&${columnsParam}` : ""}`;
+            // Conditionally add dashboardUpdateStatus
+        if (dashboardUpdateStatus) {
+            queryString.append("dashboard_update", "True");
+        }
+
+            // Append selected columns as multiple "columns" parameters
+        selectedColumns.forEach(col => {
+            queryString.append("columns", col);
+        });
+
+        // Final query string
+        const fullQueryString = queryString.toString();
+        console.log('fullQueryString is ',fullQueryString);
 
             // Fetch the dashboard URL and default filters with the selected measure, columns, and filters
             const response = await fetch(`/api/looker/purchase_order?${fullQueryString}`, {
@@ -80,6 +99,10 @@ export default function PurchaseOrderDashboard() {
                 }
                 setLookerDashboardUrl(data.embedUrl);
                 setDefaultFilters(data.filters);
+                // Only update dashboardId if one was returned from the backend
+            if (data.dashboardId) {
+                setCurrentDashboardId(data.dashboardId); //  Save it!
+            }
 
                 // Initialize filters state with default filter names
                 const initialFilters = data.filters.reduce((acc: { [key: string]: string }, filter: any) => {
@@ -123,40 +146,6 @@ export default function PurchaseOrderDashboard() {
         });
     };
 
-    // Function to update the dashboard URL with selected filters and columns
-    const updateDashboard = async () => {
-        try {
-            setLoading(true);
-            setError(null);
-
-            // Construct query string with selected columns and filters
-            const queryString = new URLSearchParams({
-                measure: selectedMeasure,
-                ...filters, // Include filters
-            }).toString();
-
-            // Append selected columns as individual "columns" parameters
-            const columnsParam = selectedColumns.map(col => `columns=${col}`).join("&");
-            const fullQueryString = `${queryString}${columnsParam ? `&${columnsParam}` : ""}`;
-
-            // Fetch the dashboard URL with the updated filters and columns
-            const response = await fetch(`/api/looker/purchase_order?${fullQueryString}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-            });
-
-            const data = await response.json();
-            if (response.ok) {
-                setLookerDashboardUrl(data.embedUrl);
-            } else {
-                setError(data.error || "Failed to fetch dashboard URL");
-            }
-        } catch (err) {
-            setError("An unexpected error occurred while fetching the dashboard.");
-        } finally {
-            setLoading(false);
-        }
-    };
 
     return (
         <div className="min-h-screen bg-gray-100 p-6">
@@ -274,10 +263,16 @@ export default function PurchaseOrderDashboard() {
 
                     {/* Update Button */}
                     <button
-                        onClick={updateDashboard}
+                        onClick={() => fetchDashboard(true)}
                         className="mt-4 w-full bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none focus:bg-blue-600"
                     >
                         Update Dashboard
+                    </button>
+                    <button
+                        onClick={() => fetchDashboard(false)}
+                        className="mt-2 w-full bg-green-500 text-white px-4 py-2 rounded-md hover:bg-green-600 focus:outline-none focus:bg-green-600"
+                    >
+                        Apply Filters
                     </button>
                 </div>
 
@@ -303,7 +298,6 @@ export default function PurchaseOrderDashboard() {
         </div>
     );
 }
-
 
 
 
