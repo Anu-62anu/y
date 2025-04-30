@@ -38,145 +38,238 @@ async function authenticate() {
 };
 
 export async function POST(request: Request) {
+
+    console.log('___________________________________________________________');
     try {
-        console.log('_______________________________________________________________________________________');
-        const { searchParams } = new URL(request.url);
-        // Get selected columns from request body
-        
-        const selectedColumns = searchParams.getAll("columns") || ['base_explore.business_unit_po', 'base_explore.po_id'];
-
-        console.log('Selected Columns:', selectedColumns);
-
-        // const selectedColumns = ['base_explore.business_unit_po', 'base_explore.po_id'];
-
-        const originalDashboardId = "5";
+      const { searchParams } = new URL(request.url);
+      console.log('Received Query Params:', Object.fromEntries(searchParams));
+      const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
+      const originalDashboardId = "5";
+      let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
+      const dashboardUpdateStatus = searchParams.get("dashboard_update") === "True";
+      console.log('dashboardUpdateStatus is ',dashboardUpdateStatus);
+      const selectedColumns = searchParams.getAll("columns") || [
+          'base_explore.business_unit_po',
+          'base_explore.po_id',
+          'base_explore.po_line_nbr',
+          'base_explore.po_dt_date',
+          'base_explore.buyer_id',
+          'base_explore.hold_status',
+          'base_explore.po_status',
+          'base_explore.cancel_status',
+          'base_explore.disp_method',
+          'base_explore.qty_po',
+          'base_explore.recv_req',
+          'base_explore.item_id',
+          'base_explore.vendor_catalog',
+          'base_explore.mfg_catalog',
+          'base_explore.purchasing_uom',
+          'category_info_class.category_cd',
+          'base_explore.item_descr',
+          'base_explore.price_po',
+          'price_po_usd',
+          'base_explore.vendor_id',
+          'vendor_info.vendor_name',
+          'base_explore.vndr_loc',
+          'base_explore.req_id',
+          'base_explore.requestor_id',
+          'base_explore.deptid',
+          'department_info.dept_description',
+          'base_explore.account',
+          'base_explore.product',
+          'base_explore.project_id',
+          'base_explore.shipto_id',
+          'base_explore.business_unit_gl',
+          'vendor_idname'
+      ];
+  
+      console.log('Selected Columns:', selectedColumns);
+  
+  
+      // CASE 1: Create a new dashboard if original OR user clicked "Update Dashboard"
+      if (dashboardUpdateStatus) {
+        console.log('dashboardUpdateStatus is true. So creating it');
         const targetFolderId = "30";
         const tileToModifyId = "69";
-
-        console.log('check 1');
-
-        // Step 1: Get original dashboard
+  
+        // 1. Fetch original dashboard and tiles
         const originalDashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
         const originalDashboardElements = await sdk.ok(sdk.dashboard_dashboard_elements(originalDashboardId));
-
-        console.log('check 2');
-        // Step 2: Clone the dashboard structure (basic metadata)
+  
+        // 2. Create new dashboard
         const newDashboard = await sdk.ok(sdk.create_dashboard({
-            title: `${originalDashboard.title} (Custom Copy)_${Date.now()}`,
-            description: originalDashboard.description,
-            folder_id: targetFolderId,
-            
-        }));
-
-        console.log('check 3');
-        // Step 3: Loop through tiles and re-create them on new dashboard
+              title: `${originalDashboard.title} (Custom Copy)_${Date.now()}`,
+              description: originalDashboard.description,
+              folder_id: targetFolderId,
+              
+          }));
+  
         for (const element of originalDashboardElements) {
-            let queryIdToUse = element.query_id;
-
-            console.log('in for loop, with element id ',element.id);
-            // If this is the tile you want to modify
-            if (element.id === tileToModifyId) {
-                const originalQuery = await sdk.ok(sdk.query(element.query_id!));
-
-                const {
-                    id,           // Remove original query ID
-                    client_id,    // Remove original client ID
-                    slug,         // Optional: remove slug too
-                    ...restOfOriginalQuery
-                } = originalQuery;
-                
-                const newQuery = await sdk.ok(
-                    sdk.create_query({
-                        ...restOfOriginalQuery,
-                        fields: selectedColumns,   // your modified columns
-                        client_id: `custom_client_id_${Date.now()}`,  // optional: set a custom one if needed
-                    })
-                );
-                
-                console.log("New query created with ID:", newQuery.id);
-
-                queryIdToUse = newQuery.id!;
-                console.log('check 4');
-            }
-
-            // Prepare the dashboard element body
-            const dashboardElementBody = {
-                dashboard_id: newDashboard.id,
-                type: element.type,
-                title: element.title,
-                subtitle_text: element.subtitle_text,
-                body_text: element.body_text,
-                query_id: queryIdToUse,
-                look_id: element.id === tileToModifyId ? undefined : element.look_id,
-                merge_result_id: element.merge_result_id,
-                
-            };
-
-            // Log the dashboard element body for debugging
-            console.log('Dashboard element body:', dashboardElementBody);
-
-            // Create the dashboard element
-            await sdk.ok(
-                sdk.create_dashboard_element({
-                  body: dashboardElementBody
-                } )
-              );
-
-            console.log('check 5');
-        }
-
-        const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${newDashboard.slug || newDashboard.id}`;
-
-        console.log('embedurl is ', embedUrl);
-        return NextResponse.json({ embedUrl }, { status: 200 });
-
-    }  catch (error: unknown) {
-        let errorMessage = "An unknown error occurred";
-        let validationErrors: string[] = [];
-    
-        if (error instanceof Error) {
-            // Standard Error object
-            errorMessage = error.message;
-    
-            // Try to get Looker SDK-style validation errors
-            if ('errors' in error && Array.isArray(error.errors)) {
-                validationErrors = error.errors.map((e: any) =>
-                    e.message ? `Validation Error: ${e.message}` : `Unknown validation error`
+              let queryIdToUse = element.query_id;
+              // If this is the tile you want to modify
+              if (element.id === tileToModifyId) {
+                  const originalQuery = await sdk.ok(sdk.query(element.query_id!));
+  
+                  const {
+                      id,           // Remove original query ID
+                      client_id,    // Remove original client ID
+                      slug,         // Optional: remove slug too
+                      ...restOfOriginalQuery
+                  } = originalQuery;
+                  
+                  const newQuery = await sdk.ok(
+                      sdk.create_query({
+                          ...restOfOriginalQuery,
+                          fields: selectedColumns,   // your modified columns
+                          client_id: `custom_client_id_${Date.now()}`,  // optional: set a custom one if needed
+                      })
+                  );
+                  
+                  queryIdToUse = newQuery.id!;
+              }
+  
+              // Prepare the dashboard element body
+              const dashboardElementBody = {
+                  dashboard_id: newDashboard.id,
+                  type: element.type,
+                  title: element.title,
+                  subtitle_text: element.subtitle_text,
+                  body_text: element.body_text,
+                  query_id: queryIdToUse,
+                  look_id: element.id === tileToModifyId ? undefined : element.look_id,
+                  merge_result_id: element.merge_result_id,
+                  
+                  
+              };
+              // Create the dashboard element
+              await sdk.ok(
+                  sdk.create_dashboard_element({
+                    body: dashboardElementBody
+                  } )
                 );
             }
-        } else if (typeof error === 'object' && error !== null) {
-            // Non-Error object with message
-            if ('message' in error) {
-                errorMessage = String(error.message);
-            }
-    
-            if ('errors' in error && Array.isArray(error.errors)) {
-                validationErrors = error.errors.map((e: any) =>
-                    e.message ? `Validation Error: ${e.message}` : `Unknown validation error`
-                );
-            }
-        } else {
-            // Fallback for primitive types
-            errorMessage = String(error);
-        }
-    
-        console.error("Error Message:", errorMessage);
-        if (validationErrors.length > 0) {
-            console.error("Validation Errors:");
-            validationErrors.forEach((msg, i) => {
-                console.error(`  ${i + 1}. ${msg}`);
-            });
-        }
-    
-        return NextResponse.json(
-            {
-                error: errorMessage,
-                validationErrors,
-            },
-            { status: 500 }
-        );
+  
+        currentDashboardId = newDashboard.id!;
+        console.log('dashboard is created');
+      }
+  
+      console.log('now filter values part');
+    console.log('currentDashboardId is ', currentDashboardId);
+    const allowedMeasures = [
+      "base_explore.po_count",
+      "base_explore.total_spend",
+      "base_explore.volume",
+      "base_explore.po_last_dispatched",
+    ];
+
+    if (!allowedMeasures.includes(selectedMeasure)) {
+      throw new Error(`Invalid measure: ${selectedMeasure}`);
     }
-}
+
+    // Get dashboard filters from current dashboard
+    const dashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
+    const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
+      name: filter.name,
+      title: filter.title,
+      type: filter.type,
+      dimension: filter.dimension,
+      allow_multiple_values: filter.allow_multiple_values,
+      required: filter.required,
+    })) || [];
+
+    const model = "supply_chain";
+    const view = "all_pos_v1";
+
+        // Fetch distinct values for each unique filter dimension
+        const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
+        const dimensionValuesMap = await Promise.all(
+            uniqueDimensions.map(async (dimension) => {
+                if (!dimension) return { dimension, values: [] };
+
+                try {
+                    const queryPayload = {
+                        model,
+                        view,
+                        fields: [dimension, selectedMeasure], 
+                        sorts: [`${selectedMeasure} desc`], 
+                        limit: "5",
+                    };
+
+                    const query = await sdk.ok(sdk.create_query(queryPayload));
+                    if (!query.id) {
+                        throw new Error(`Query ID is undefined for dimension ${dimension}`);
+                    }
+
+                    const queryResult = await sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
+
+                    const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+                    const allValues = parsedValues
+                        .map((row: Record<string, any>) => ({
+                            value: String(row[dimension]),
+                            count: Number(row[selectedMeasure]) || 0,
+                        }))
+                        .filter(({ value }) => value !== null && value !== undefined);
+
+                    const formattedValues = allValues.map(({ value, count }) => `${value} (${count})`);
+                    return { dimension, values: formattedValues };
+                } catch (queryError) {
+                    console.error(`Error fetching values for dimension ${dimension}:`, queryError);
+                    return { dimension, values: [] };
+                }
+            })
+        );
+
+        // After getting filtersWithValues
+const filtersWithValues = defaultFilters
+//.filter(filter => typeof filter.dimension === 'string' && selectedColumns.includes(filter.dimension))
+.map(filter => {
+  const match = dimensionValuesMap.find(d => d.dimension === filter.dimension);
+  return {
+    name: filter.name,
+    dimension: filter.dimension, // Keep this!
+    title: filter.title,
+    type: filter.type,
+    values: match?.values || [],
+  };
+});
+
+// Step: Build dynamic query params from request filters
+const filtersFromRequest = Object.fromEntries(
+Array.from(searchParams.entries()).filter(([key]) =>
+  defaultFilters.some(f => f.name === key)
+)
+);
+
+
+console.log('filtersfrom request are ',filtersFromRequest);
+// Convert to URLSearchParams
+const filterParams = new URLSearchParams(filtersFromRequest).toString();
+console.log('filterParams are ',filterParams);
+// Step: Hide default filters in embed URL
+const filtersToHide = defaultFilters
+.filter(filter => filter.name !== undefined)
+.map(filter => `hide_filter=${encodeURIComponent(filter.name!)}`);
+
+// Combine everything into query string
+const queryParams = [
+filterParams,
+...filtersToHide
+].filter(Boolean).join('&');
+
+const queryString = queryParams ? `?${queryParams}` : '';
+
+// Final embed URL
+const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryString}`;
+
+      console.log('embedUrl is ', embedUrl);
+      return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId }, { status: 200 });
+  
+    } catch (error: any) {
+      console.error("Error:", error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+  }
+    
 
 // import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 // import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
