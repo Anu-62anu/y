@@ -51,78 +51,71 @@ export default function PurchaseOrderDashboard() {
     // State for column selection
     const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
-    // Function to fetch the dashboard URL and default filters
-    const fetchDashboard = async (dashboardUpdateStatus: boolean = false) => {
-        try {
-            setLoading(true);
-            setError(null);
+    // Fetch dashboard data from backend
+  const fetchDashboard = async (isUpdate: boolean = false) => {
+    try {
+      setLoading(true);
+      setError(null);
 
-            const filtersToApply = Object.entries(filters).reduce((acc, [filterName, value]) => {
-                const filter = defaultFilters.find(f => f.name === filterName);
-                if (filter && value) {
-                  acc[filter.dimension] = value; //  use dimension for filtering
-                }
-                return acc;
-              }, {} as Record<string, string>);
+      // Build query parameters
+      const queryString = new URLSearchParams({
+        measure: selectedMeasure,
+        ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
+        ...Object.entries(filters).reduce((acc, [key, value]) => {
+          if (value.trim()) acc[key] = value;
+          return acc;
+        }, {} as Record<string, string>)
+      });
 
-            // Construct query string with selected columns and filters
-            const queryString = new URLSearchParams({
-                measure: selectedMeasure,
-                ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
-                ...filtersToApply, // Include filters
-            });
+      // Append selected columns
+      selectedColumns.forEach(col => {
+        queryString.append("columns", col);
+      });
 
-            // Conditionally add dashboardUpdateStatus
-        if (dashboardUpdateStatus) {
-            queryString.append("dashboard_update", "True");
+      // If Update Dashboard button is clicked
+      if (isUpdate) {
+        queryString.set("dashboard_update", "true");
+      }
+
+      console.log('Full Query String:', queryString.toString());
+
+      // Call API route
+      const response = await fetch(`/api/looker/purchase_order?${queryString.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setLookerDashboardUrl(data.embedUrl);
+        setDefaultFilters(data.filters);
+
+        // Only update dashboardId if we created a new one
+        if (data.dashboardId) {
+          setCurrentDashboardId(data.dashboardId);
         }
 
-            // Append selected columns as multiple "columns" parameters
-        selectedColumns.forEach(col => {
-            queryString.append("columns", col);
-        });
-
-        // Final query string
-        const fullQueryString = queryString.toString();
-        console.log('fullQueryString is ',fullQueryString);
-
-            // Fetch the dashboard URL and default filters with the selected measure, columns, and filters
-            const response = await fetch(`/api/looker/purchase_order?${fullQueryString}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-            });
-
-            const data = await response.json();
-            if (response.ok) {
-                if (!data.embedUrl || !Array.isArray(data.filters)) {
-                    throw new Error("Invalid response from the backend");
-                }
-                setLookerDashboardUrl(data.embedUrl);
-                setDefaultFilters(data.filters);
-                // Only update dashboardId if one was returned from the backend
-            if (data.dashboardId) {
-                setCurrentDashboardId(data.dashboardId); //  Save it!
-            }
-
-                // Initialize filters state with default filter names
-                const initialFilters = data.filters.reduce((acc: { [key: string]: string }, filter: any) => {
-                    acc[filter.name] = "";
-                    return acc;
-                }, {});
-                setFilters(initialFilters);
-
-                // Reset selected filter values when fetching new filters
-                setSelectedFilterValues({});
-            } else {
-                setError(data.error || "Failed to fetch dashboard URL");
-            }
-        } catch (err) {
-            console.error("Error fetching dashboard data:", err);
-            setError("An unexpected error occurred while fetching the dashboard.");
-        } finally {
-            setLoading(false);
+        // Initialize filters state if needed
+        if (!currentDashboardId || isUpdate) {
+          const initialFilters = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setFilters(initialFilters);
         }
-    };
+
+        setSelectedFilterValues({});
+      } else {
+        throw new Error(data.error || "Failed to load dashboard.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
 
     // Initial fetch of the dashboard URL and default filters
     useEffect(() => {
