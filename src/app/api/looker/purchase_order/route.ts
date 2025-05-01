@@ -1,3 +1,4 @@
+
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
@@ -37,6 +38,8 @@ async function authenticate() {
     }
 };
 
+
+
 export async function POST(request: Request) {
 
     console.log('___________________________________________________________');
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
       const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
       const originalDashboardId = "5";
       let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
-      const dashboardUpdateStatus = searchParams.get("dashboard_update") === "True";
+      const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
       console.log('dashboardUpdateStatus is ',dashboardUpdateStatus);
       const selectedColumns = searchParams.getAll("columns") || [
           'base_explore.business_unit_po',
@@ -103,7 +106,33 @@ export async function POST(request: Request) {
               folder_id: targetFolderId,
               
           }));
-  
+
+          const originalDashboardFilters = originalDashboard.dashboard_filters;
+          // console.log('original dashboard filters are ',originalDashboardFilters);
+       
+          // Ensure originalDashboardFilters is an array before looping
+if (!originalDashboardFilters || !Array.isArray(originalDashboardFilters)) {
+  throw new Error("No filters found on original dashboard or filters are invalid");
+}
+
+          for (const filter of originalDashboardFilters) {
+            await sdk.ok(
+              sdk.create_dashboard_filter({
+                dashboard_id: newDashboard.id,
+                name: filter.name,
+                title: filter.title,
+                type: filter.type,
+                explore: filter.explore,
+                dimension: filter.dimension,
+                model: filter.model,
+                allow_multiple_values: filter.allow_multiple_values,
+                required: filter.required,
+                default_value: filter.default_value,
+                ui_config: filter.ui_config
+              })
+            );
+          }
+
         for (const element of originalDashboardElements) {
               let queryIdToUse = element.query_id;
               // If this is the tile you want to modify
@@ -152,8 +181,9 @@ export async function POST(request: Request) {
         currentDashboardId = newDashboard.id!;
         console.log('dashboard is created');
       }
-  
-      console.log('now filter values part');
+      
+    console.log('********_______________________________________***************');
+    console.log('now filter values part');
     console.log('currentDashboardId is ', currentDashboardId);
     const allowedMeasures = [
       "base_explore.po_count",
@@ -167,7 +197,7 @@ export async function POST(request: Request) {
     }
 
     // Get dashboard filters from current dashboard
-    const dashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
+    const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
     const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
       name: filter.name,
       title: filter.title,
@@ -225,41 +255,47 @@ const filtersWithValues = defaultFilters
 .map(filter => {
   const match = dimensionValuesMap.find(d => d.dimension === filter.dimension);
   return {
-    name: filter.name,
-    dimension: filter.dimension, // Keep this!
-    title: filter.title,
-    type: filter.type,
+    ...filter,
     values: match?.values || [],
   };
 });
 
+
+
 // Step: Build dynamic query params from request filters
-const filtersFromRequest = Object.fromEntries(
-Array.from(searchParams.entries()).filter(([key]) =>
-  defaultFilters.some(f => f.name === key)
-)
-);
+// const filtersFromRequest = Object.fromEntries(
+// Array.from(searchParams.entries()).filter(([key]) =>
+//   defaultFilters.some(f => f.name === key)
+// )
+// );
+const filtersFromRequest = Object.fromEntries(searchParams.entries());
 
+console.log('filters from request are ',filtersFromRequest);
 
-console.log('filtersfrom request are ',filtersFromRequest);
 // Convert to URLSearchParams
-const filterParams = new URLSearchParams(filtersFromRequest).toString();
+// const filterParams = new URLSearchParams(filtersFromRequest).toString();
+const filterParams = Object.keys(filtersFromRequest).length > 0
+            ? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`
+            : '';
 console.log('filterParams are ',filterParams);
-// Step: Hide default filters in embed URL
-const filtersToHide = defaultFilters
-.filter(filter => filter.name !== undefined)
-.map(filter => `hide_filter=${encodeURIComponent(filter.name!)}`);
+
+// // Step: Hide default filters in embed URL
+// const filtersToHide = defaultFilters
+// .filter(filter => filter.name !== undefined)
+// .map(filter => `hide_filter=${encodeURIComponent(filter.name!)}`);
 
 // Combine everything into query string
-const queryParams = [
-filterParams,
-...filtersToHide
-].filter(Boolean).join('&');
+// const queryParams = [
+// filterParams,
+// ].filter(Boolean).join('&');
 
-const queryString = queryParams ? `?${queryParams}` : '';
+let queryParams = '';
+queryParams = filterParams ? `?${filterParams}`: '';
+
+// const queryString = queryParams ? `?${queryParams}` : '';
 
 // Final embed URL
-const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryString}`;
+const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}}`;
 
       console.log('embedUrl is ', embedUrl);
       return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId }, { status: 200 });
@@ -269,6 +305,7 @@ const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDash
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
   }
+    
     
 
 // import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
