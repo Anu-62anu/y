@@ -97,7 +97,9 @@ export async function POST(request: Request) {
   
         // 1. Fetch original dashboard and tiles
         const originalDashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
+        // console.log('original dashboard is ',originalDashboard);
         const originalDashboardElements = await sdk.ok(sdk.dashboard_dashboard_elements(originalDashboardId));
+        
   
         // 2. Create new dashboard
         const newDashboard = await sdk.ok(sdk.create_dashboard({
@@ -134,15 +136,17 @@ if (!originalDashboardFilters || !Array.isArray(originalDashboardFilters)) {
           }
 
         for (const element of originalDashboardElements) {
-              let queryIdToUse = element.query_id;
+          console.log('element id is ',element.id);
+          let queryIdToUse = element.query_id;
+
               // If this is the tile you want to modify
               if (element.id === tileToModifyId) {
                   const originalQuery = await sdk.ok(sdk.query(element.query_id!));
-  
+                  
                   const {
-                      id,           // Remove original query ID
-                      client_id,    // Remove original client ID
-                      slug,         // Optional: remove slug too
+                      id,           
+                      client_id,    
+                      slug,         
                       ...restOfOriginalQuery
                   } = originalQuery;
                   
@@ -150,28 +154,44 @@ if (!originalDashboardFilters || !Array.isArray(originalDashboardFilters)) {
                       sdk.create_query({
                           ...restOfOriginalQuery,
                           fields: selectedColumns,   // your modified columns
-                          client_id: `custom_client_id_${Date.now()}`,  // optional: set a custom one if needed
+                          client_id: `custom_client_id_${Date.now()}`,  
+                          
                       })
                   );
                   
                   queryIdToUse = newQuery.id!;
               }
-  
-              // Prepare the dashboard element body
+              const originalResultMaker =element.result_maker;
+
+              let resultMakerConfig = {};
+
+              if (element.result_maker) {
+                // Use element.result_maker if available
+                const originalResultMaker = element.result_maker;
+
+                resultMakerConfig = {
+                  ...originalResultMaker,
+                  id: undefined, // Let Looker auto-generate new ID
+                  filterables: originalResultMaker.filterables?.map(f => ({
+                    ...f,
+                    listen: f.listen || [],
+                  })) || [],
+                };
+              } 
+
               const dashboardElementBody = {
-                  dashboard_id: newDashboard.id,
-                  type: element.type,
-                  title: element.title,
-                  subtitle_text: element.subtitle_text,
-                  body_text: element.body_text,
-                  query_id: queryIdToUse,
-                  look_id: element.id === tileToModifyId ? undefined : element.look_id,
-                  merge_result_id: element.merge_result_id,
-                  
-                  
+                dashboard_id: newDashboard.id,
+                type: element.type,
+                title: element.title,
+                subtitle_text: element.subtitle_text,
+                body_text: element.body_text,
+                query_id: queryIdToUse,
+                look_id: element.id === tileToModifyId ? undefined : element.look_id,
+                merge_result_id: element.merge_result_id,
+                result_maker: resultMakerConfig,
               };
               // Create the dashboard element
-              await sdk.ok(
+               await sdk.ok(
                   sdk.create_dashboard_element({
                     body: dashboardElementBody
                   } )
@@ -305,6 +325,7 @@ const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDash
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
   }
+    
     
     
 
