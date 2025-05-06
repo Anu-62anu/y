@@ -103,29 +103,33 @@ export async function POST(request: Request) {
 
       if (searchResults.length === 0) {
         console.log('No dashboard found with that title in the folder.');
-        // copied dashboard does NOT exist 
-        matchedDashboardId = originalDashboardId; 
+        // Dashboard does NOT exist — possibly proceed to copy/create
+        matchedDashboardId = originalDashboardId; // assuming this is defined elsewhere
       } else {
         if (searchResults.length > 1) {
-          console.log('Multiple dashboards found with the same title. Choosing the first one.');
+          console.warn('Multiple dashboards found with the same title. Choosing the first one.');
         }
-        
+        // Dashboard exists — get ID and mark as such
         matchedDashboardId = searchResults[0].id;
         copiedDashboardExist = true;
       }
 
       console.log('matchDashboard id is ',matchedDashboardId, ' and copiedDAshboardExist is ', copiedDashboardExist);
       
+      
       if (dashboardUpdateStatus) {
-        console.log('Starting updating dashboard');
+        console.log('Starting dashboard duplication and customization');
+           
         const tileToModifyTitle = "Purchase Orders";
+
         let copiedDashboardId = null;
 
         if(copiedDashboardExist){
-          copiedDashboardId = matchedDashboardId; // no need to copy again. We can update it
+          // 1. Copy the dashboard to the target folder
+          copiedDashboardId = matchedDashboardId;
         }
       else{
-          // copy the original dashboard
+        
         const copiedDashboard = await sdk.ok(
           sdk.copy_dashboard(originalDashboardId, targetFolderId)
         );
@@ -184,14 +188,19 @@ export async function POST(request: Request) {
       
         console.log('Dashboard duplicated and modified successfully');
         console.log('New Dashboard ID:', copiedDashboardId);
+      
+  
         currentDashboardId = copiedDashboardId;
       }
       
+
     console.log('********_______________________________________***************');
     console.log('now filter values part');
+    
     if(copiedDashboardExist && matchedDashboardId){
       currentDashboardId = matchedDashboardId;
     }
+
     console.log('currentDashboardId is ', currentDashboardId);
     const allowedMeasures = [
       "base_explore.po_count",
@@ -267,6 +276,9 @@ export async function POST(request: Request) {
         });
 
 const filtersFromRequest = Object.fromEntries(searchParams.entries());
+
+// Convert to URLSearchParams
+// const filterParams = new URLSearchParams(filtersFromRequest).toString();
 const filterParams = Object.keys(filtersFromRequest).length > 0
             ? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`
             : '';
@@ -286,6 +298,7 @@ const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDash
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
   }
+
 
 // export async function POST(request: Request) {
 
