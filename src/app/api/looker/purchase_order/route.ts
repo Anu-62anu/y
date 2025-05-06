@@ -87,25 +87,67 @@ export async function POST(request: Request) {
       ];
   
       console.log('Selected Columns:', selectedColumns);
+
+      const targetFolderId = "30";
+      const copy_dashboard_title = "Purchase Order Yogesh";
+
+      const searchResults = await sdk.ok(
+        sdk.search_dashboards({
+          title: copy_dashboard_title,
+          folder_id: targetFolderId
+        })
+      );
+
+      let copiedDashboardExist = false;
+      let matchedDashboardId = undefined;
+
+      if (searchResults.length === 0) {
+        console.log('No dashboard found with that title in the folder.');
+        // copied dashboard does NOT exist 
+        matchedDashboardId = originalDashboardId; 
+      } else {
+        if (searchResults.length > 1) {
+          console.log('Multiple dashboards found with the same title. Choosing the first one.');
+        }
+        
+        matchedDashboardId = searchResults[0].id;
+        copiedDashboardExist = true;
+      }
+
+      console.log('matchDashboard id is ',matchedDashboardId, ' and copiedDAshboardExist is ', copiedDashboardExist);
       
       if (dashboardUpdateStatus) {
-        console.log('Starting dashboard duplication and customization');
-      
-        const targetFolderId = "30";
-        // const tileToModifyId = "69"; // The ID of the tile to change column set
-         const tileToModifyTitle = "Purchase Orders";
+        console.log('Starting updating dashboard');
+        const tileToModifyTitle = "Purchase Orders";
+        let copiedDashboardId = null;
 
-        const originalDashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
-      
-        // 1. Copy the dashboard to the target folder
+        if(copiedDashboardExist){
+          copiedDashboardId = matchedDashboardId; // no need to copy again. We can update it
+        }
+      else{
+          // copy the original dashboard
         const copiedDashboard = await sdk.ok(
           sdk.copy_dashboard(originalDashboardId, targetFolderId)
         );
+
+        const updatedTitle = {
+          title: 'Purchase Order Yogesh', // give name to copied dashboard
+        };
       
-        const copiedDashboardId = copiedDashboard.id!;
+        if(copiedDashboard.id){ 
+          const updatedDashboard = await sdk.ok(
+          sdk.update_dashboard(copiedDashboard.id, {title: "Purchase Order Yogesh"})
+        );
+      }
+        copiedDashboardId = copiedDashboard.id!;
         console.log(`Copied dashboard ID: ${copiedDashboardId}`);
-        currentDashboardId = copiedDashboardId;
-      
+
+      }
+
+      if (!copiedDashboardId ) {
+        throw new Error(`copiedDashboardId with ${copiedDashboardId} not found `);
+      }
+            
         // 2. Fetch the dashboard elements
         const dashboardElements = await sdk.ok(
           sdk.dashboard_dashboard_elements(copiedDashboardId)
@@ -116,11 +158,9 @@ export async function POST(request: Request) {
         const tileToModify = dashboardElements.find(e => e.title === tileToModifyTitle);
       
         if (!tileToModify || !tileToModify.id ) {
-          throw new Error(`Tile with ID ${tileToModifyId} or ${tileToModifyTitle} not found or has no query`);
+          throw new Error(`Tile with ${tileToModifyTitle} not found or has no query`);
         }
-
         
-      
         // 4. Get the original query
         const originalQuery = await sdk.ok(sdk.query(tileToModify.query_id!));
       
@@ -144,13 +184,14 @@ export async function POST(request: Request) {
       
         console.log('Dashboard duplicated and modified successfully');
         console.log('New Dashboard ID:', copiedDashboardId);
-      
         currentDashboardId = copiedDashboardId;
       }
       
-
     console.log('********_______________________________________***************');
     console.log('now filter values part');
+    if(copiedDashboardExist && matchedDashboardId){
+      currentDashboardId = matchedDashboardId;
+    }
     console.log('currentDashboardId is ', currentDashboardId);
     const allowedMeasures = [
       "base_explore.po_count",
@@ -163,7 +204,6 @@ export async function POST(request: Request) {
       throw new Error(`Invalid measure: ${selectedMeasure}`);
     }
 
-    // Get dashboard filters from current dashboard
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
     const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
       name: filter.name,
@@ -227,11 +267,6 @@ export async function POST(request: Request) {
         });
 
 const filtersFromRequest = Object.fromEntries(searchParams.entries());
-
-console.log('filters from request are ',filtersFromRequest);
-
-// Convert to URLSearchParams
-// const filterParams = new URLSearchParams(filtersFromRequest).toString();
 const filterParams = Object.keys(filtersFromRequest).length > 0
             ? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`
             : '';
@@ -251,8 +286,6 @@ const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDash
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
   }
-
-
 
 // export async function POST(request: Request) {
 
