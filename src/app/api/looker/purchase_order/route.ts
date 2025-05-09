@@ -135,10 +135,6 @@ export async function POST(request: Request) {
         const copiedDashboard = await sdk.ok(
           sdk.copy_dashboard(originalDashboardId, targetFolderId)
         );
-
-        const updatedTitle = {
-          title: 'Purchase Order Yogesh', // give name to copied dashboard
-        };
       
         if(copiedDashboard.id){ 
           const updatedDashboard = await sdk.ok(
@@ -192,9 +188,116 @@ export async function POST(request: Request) {
         console.log('Dashboard duplicated and modified successfully');
         console.log('New Dashboard ID:', copiedDashboardId);
       
-  
-        currentDashboardId = copiedDashboardId;
-      }
+      // Get filter columns from params
+const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
+console.log('selectedfilters dim are ', selectedFilterDimensions);
+
+// Fetch dashboard to get existing filters
+const dashboard = await sdk.ok(sdk.dashboard(copiedDashboardId));
+const existingFilters = dashboard.dashboard_filters || [];
+
+// console.log('existingfilters are ', existingFilters);
+
+// Step 1: Remove filters that are no longer selected
+for (const existingFilter of existingFilters) {
+  if (existingFilter.dimension && !selectedFilterDimensions.includes(existingFilter.dimension)) {
+    await sdk.ok(sdk.delete_dashboard_filter(existingFilter.id!));
+    // console.log(`Removed filter: ${existingFilter.name}`);
+  }
+}
+
+// const createdOrUpdatedFilters: any[] = [];
+
+const filterNameMap: Record<string, string> = {
+  'base_explore.business_unit_gl': 'Business Unit GL',
+  'base_explore.mfg_catalog': 'Mfg Catalog',
+  'base_explore.vendor_catalog': 'Vendor Catalog',
+  'base_explore.po_dt_date': 'Po Dt Date',
+  'base_explore.vendor_id_name': 'Vendor ID/Name',
+  'base_explore.po_id': 'PO ID',
+  'base_explore.req_id': 'Req ID',
+  'base_explore.item_id_descr': 'Item ID/Decription',
+  'base_explore.dept_id_descr': 'Dept ID/Descr',
+  'base_explore.shipto_id': 'Shipto ID'
+};
+
+// Step 2: Update or Create Filters for selected dimensions
+for (const dimension of selectedFilterDimensions) {
+  const match = existingFilters.find((f: any) => f.dimension === dimension);
+
+  const filterName = filterNameMap[dimension] || dimension.split(".").pop()?.replace(/_/g, " ");
+  const filterData = {
+    dashboard_id: copiedDashboardId,
+    title: filterName, // dimension.split(".").pop()?.replace(/_/g, " ") || dimension,
+    type: "field_filter",
+    model: "supply_chain",
+    explore: "all_pos_v1",
+    dimension,
+    row: 0, // Adjust layout order as needed
+    allow_multiple_values: true,
+    required: false,
+    name: filterName,
+    default_value: "",
+    ui_config: {
+      display: "popover",
+      type: "advanced"
+    },
+    listens_to_filters: []
+  };
+
+  let filterId;
+  if (match && match.id) {
+    // Update existing filter
+    // console.log('match found,triel')
+    // const updated_filters = await sdk.ok(sdk.update_dashboard_filter(match.id!, filterData));
+    // console.log(`Updated filter: ${updated_filters}`);
+  } 
+  else{
+    const newFilter = await sdk.ok(sdk.create_dashboard_filter(filterData));
+    filterId = newFilter.id;
+    console.log(`Created filter: ${dimension}`);
+  }
+  // createdOrUpdatedFilters.push({ dimension, id: filterId });
+  }
+
+  // const updatedFilterables = createdOrUpdatedFilters.map(f => ({
+  //   dashboard_filter_name: f.dimension.split(".").pop()?.replace(/_/g, " ") || f.dimension,
+  //   field: f.dimension
+  // }));
+
+  // // Re-fetch dashboard elements after query change
+  // const updatedElements = await sdk.ok(
+  //   sdk.dashboard_dashboard_elements(copiedDashboardId)
+  // );
+
+  // const updatedTile = updatedElements.find(e => e.title === tileToModifyTitle);
+
+  // if (!updatedTile || !updatedTile.id) {
+  //   throw new Error("Tile not found after updating");
+  // }
+
+   //  // Update result_maker.vis_config.filterables
+  // const currentResultMaker = updatedTile.result_maker || {};
+  // const currentVisConfig = currentResultMaker.vis_config || {};
+
+  // await sdk.ok(
+  //   sdk.update_dashboard_element(updatedTile.id, {
+  //     result_maker: {
+  //       id: currentResultMaker.id,
+  //       query_id: newQuery.id,
+  //       vis_config: {
+  //         ...currentVisConfig,
+  //         filterables: updatedFilterables
+  //       }
+  //     }
+  //   })
+  // );
+
+  // console.log("Tile updated with filterables:", updatedFilterables);
+
+  currentDashboardId = copiedDashboardId;
+
+}
       
 
     console.log('********_______________________________________***************');
@@ -217,6 +320,26 @@ export async function POST(request: Request) {
     }
 
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
+    console.log('updated dasshboard filters  are ',dashboard.dashboard_filters);
+
+    const tileToModifyTitle = "Purchase Orders";
+    const dashboardElements = dashboard.dashboard_elements;
+    if (!dashboardElements ) {
+      throw new Error(`Tile with ${dashboardElements} not found or has no query`);
+    }
+    const tileToModify = dashboardElements.find(e => e.title === tileToModifyTitle);
+      
+    if (!tileToModify || !tileToModify.id ) {
+      throw new Error(`Tile with ${tileToModifyTitle} not found or has no query`);
+    }
+
+    const result_maker = tileToModify.result_maker;
+    if(result_maker && result_maker['filterables'] && result_maker['filterables'].length >0  ){
+      // console.log('updated dashbaord result maker listion is ',result_maker['filterables'][0]['listen']);
+      // console.log('result maker is ',result_maker);
+    }
+
+
     const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
       name: filter.name,
       title: filter.title,
@@ -236,13 +359,9 @@ export async function POST(request: Request) {
         const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
 
         let filterDimensions = searchParams.getAll("filterDimensions")|| uniqueDimensions;
-        // if(filterDimensions.length === 0){
-        //   filterDimensions = uniqueDimensions;
-        // }
-        console.log('Filter Dimensions to Fetch:', filterDimensions);
-              
 
-        // console.log('uniqueDimension ',uniqueDimensions);
+        // console.log('Filter Dimensions to Fetch:', filterDimensions);
+
         const dimensionValuesMap = await Promise.all(
           filterDimensions.map(async (dimension) => {
                 if (!dimension) return { dimension, values: [] };
@@ -290,11 +409,11 @@ export async function POST(request: Request) {
           };
         });
 
-console.log('filterwith values are ',filtersWithValues);
+// console.log('filterwith values are ',filtersWithValues);
 
 const filtersFromRequest = Object.fromEntries(searchParams.entries());
 
-console.log('filtersfrom request ',filtersFromRequest);
+// console.log('filtersfrom request ',filtersFromRequest);
 
 // Convert to URLSearchParams
 // const filterParams = new URLSearchParams(filtersFromRequest).toString();
