@@ -38,6 +38,71 @@ async function authenticate() {
     }
 };
 
+// Helper Function: Ensure Listeners for Tiles
+async function ensureTileListeners(
+  sdk: any,
+  dashboardId: string,
+  selectedFilterDimensions: string[],
+  filterNameMap: Record<string, string>
+) {
+  const tileTitlesToUpdate = ["Purchase Orders", "PO Count", "Total Spend"];
+  const dashboardElements = await sdk.ok(
+    sdk.dashboard_dashboard_elements(dashboardId)
+  );
+
+  for (const element of dashboardElements) {
+    if (!tileTitlesToUpdate.includes(element.title)) continue;
+
+    if (!element.result_maker?.filterables?.length) {
+      console.warn(`No filterables found for tile "${element.title}"`);
+      continue;
+    }
+
+    
+
+    const filterable = element.result_maker.filterables[0];
+    const currentListens = filterable.listen || [];
+
+    
+
+    for (const dimension of selectedFilterDimensions) {
+      const alreadyListening = currentListens.some(
+        (l: any) => l.field === dimension
+      );
+      if (alreadyListening) continue;
+
+      const filterTitle = filterNameMap[dimension] || dimension;
+
+      const updatedListens = [
+        ...currentListens,
+        { dashboard_filter_name: filterTitle, field: dimension }
+      ];
+      
+      
+      const updated_element = await sdk.ok(
+        sdk.update_dashboard_element(element.id!, {
+          result_maker: {
+            filterables: [
+              {
+                ...filterable,
+                listen: updatedListens
+              }
+            ]
+          }
+        })
+      );
+
+      
+
+      const updated_listens = updated_element.result_maker.filterables[0].listen;
+      console.log('now, the updated listens are ',updated_listens);
+
+      // console.log(
+      //   `Added listener "${dimension}" to tile "${element.title}"`
+      // );
+    }
+  }
+}
 
 
 export async function POST(request: Request) {
@@ -228,7 +293,7 @@ const filterNameMap: Record<string, string> = {
 for (const dimension of selectedFilterDimensions) {
   const match = existingFilters.find((f: any) => f.dimension === dimension);
 
-  const filterName = filterNameMap[dimension] || dimension.split(".").pop()?.replace(/_/g, " ");
+  const filterName = filterNameMap[dimension] || dimension; // dimension.split(".").pop()?.replace(/_/g, " ");
   const filterDefaultValue = filterName ? (filtersFromRequest[filterName] || "") : "";
   const filterData = {
     dashboard_id: copiedDashboardId,
@@ -256,18 +321,25 @@ for (const dimension of selectedFilterDimensions) {
     // Update existing filter
     // console.log('match found,triel')
     const updated_filters = await sdk.ok(sdk.update_dashboard_filter(match.id!, filterData));
-    console.log(`Updated filter: ${updated_filters}`);
+    // console.log(`Updated filter: ${updated_filters}`);
   } 
   else{
     const newFilter = await sdk.ok(sdk.create_dashboard_filter(filterData));
     filterId = newFilter.id;
-    console.log(`Created filter: ${dimension}`);
-    console.log('new filter is ',newFilter);
+    // console.log(`Created filter: ${dimension}`);
+    // console.log('new filter is ',newFilter);
   }
   // createdOrUpdatedFilters.push({ dimension, id: filterId });
   }
 
+  await ensureTileListeners(
+    sdk,
+    copiedDashboardId,
+    selectedFilterDimensions,
+    filterNameMap
+  );
 
+  await sdk.ok(sdk.update_dashboard(copiedDashboardId, { title: dashboard.title }));
   currentDashboardId = copiedDashboardId;
 
 }
@@ -294,6 +366,17 @@ for (const dimension of selectedFilterDimensions) {
 
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
 
+    // const dashboardElements = dashboard.dashboard_elements;
+    // const tileToModifyTitle = "Purchase Orders";
+    // if(!dashboardElements){
+    //   return;
+    // }
+    // const tileToModify = dashboardElements.find(e => e.title === tileToModifyTitle);
+    // if(tileToModify && tileToModify.result_maker && tileToModify.result_maker.filterables){
+    //   console.log('current dashboard filterables are ', tileToModify.result_maker.filterables[0].listen)
+    // }
+
+
     const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
       name: filter.name,
       title: filter.title,
@@ -303,7 +386,7 @@ for (const dimension of selectedFilterDimensions) {
       required: filter.required,
     })) || [];
 
-    console.log('default filters are ',dashboard.dashboard_filters);
+    // console.log('default filters are ',dashboard.dashboard_filters);
 
     const model = "supply_chain";
     const view = "all_pos_v1";
