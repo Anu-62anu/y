@@ -89,27 +89,101 @@ async function ensureTileListeners(
         })
       );
       const updated_listens = updated_element.result_maker.filterables[0].listen;
-      console.log('now, the updated listens are ',updated_listens);
+      // console.log('now, the updated listens are ',updated_listens);
 
     }
   }
 }
 
+async function getOrCreatePurchaseOrderFolder(sdk: any, parentFolderId: string): Promise<string> {
+  // // Step 1: Check if parent folder exists
+  // try{
+  //   const parentFolder = await sdk.ok(sdk.folder(parentFolderId));
+  //   if (!parentFolder || !parentFolder.id) {
+  //     throw new Error(`Parent folder "${parentFolderId}" does not exist or cannot be accessed`);
+  //   }
+  // }
+  // catch(error){
+  //   throw new Error('error in finding parentFolder');
+  // }  
+
+
+  // Step 2: Search for existing "purchase order"
+  const existingFolders = await sdk.ok(
+    sdk.search_folders({ name: "purchase order", parent_folder_id: parentFolderId })
+  );
+
+  if (existingFolders.length > 0) {
+    console.log('Found existing folder:', existingFolders[0].id);
+    return existingFolders[0].id!;
+  }
+
+  // Step 3: Try to create folder
+  try {
+    const newFolder = await sdk.ok(
+      sdk.create_folder({
+        name: "purchase order",
+        parent_folder_id: parentFolderId
+      })
+    );
+    console.log('New folder created with ID:', newFolder.id);
+    return newFolder.id!;
+  } catch (error) {
+    console.error('Failed to create folder:', error);
+    throw new Error(`Could not create "purchase order" folder under folder ${parentFolderId}`);
+  }
+
+}
 
 export async function POST(request: Request) {
-
     console.log('___________________________________________________________');
     try {
+      const neworigdashboardslagid = 'oEHg6t1r9UqSmqywyeySMS';
+      const newdashboard = await sdk.ok(sdk.dashboard(neworigdashboardslagid));
+      console.log('new original dashboard is ',newdashboard.id);
+
       const { searchParams } = new URL(request.url);
       console.log('Received Query Params:', Object.fromEntries(searchParams));
       const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
-      const originalDashboardId = "5";
+      const originalDashboardId =   "5"; // "128"; // "37"
       let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
       const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
-      console.log('dashboardUpdateStatus is ',dashboardUpdateStatus);
+      const dashboardSavedStatus = searchParams.get("dashboard_saved") === "true";
+      console.log('dashboardUpdateStatus is ',dashboardUpdateStatus, ' dashboardSavedStatus ',dashboardSavedStatus);
 
       const filtersFromRequest = Object.fromEntries(searchParams.entries());
-      console.log('filtersfromrequest are ',filtersFromRequest);
+      // console.log('filtersfromrequest are ',filtersFromRequest);
+      const targetFolderId = "30";
+      // const copy_dashboard_title = "Purchase Order Yogesh";
+
+      // get folderid, if not exist, then make it and saved a copy of original dashboard in it
+      const purchaseOrderFolderId = await getOrCreatePurchaseOrderFolder(sdk, targetFolderId);
+
+      // saved a copy of current dashboard with custom name in the purchase order dashboard
+      if (dashboardSavedStatus) {
+        const customName = searchParams.get("name");
+        if (!customName) throw new Error("Missing 'name' parameter");
+
+        // Search for existing dashboard in folder
+        const existingDashboards = await sdk.ok(
+          sdk.search_dashboards({
+            title: customName,
+            folder_id: purchaseOrderFolderId
+          })
+        );
+
+        if (existingDashboards.length > 0) {
+          throw new Error(`A dashboard named "${customName}" already exists in the "purchase order" folder.`);
+        }
+  
+        const copiedDashboard = await sdk.ok(sdk.copy_dashboard(currentDashboardId, purchaseOrderFolderId));
+        await sdk.ok(sdk.update_dashboard(copiedDashboard.id!, {
+          title: customName
+        }));
+  
+        currentDashboardId = copiedDashboard.id!;
+        console.log(`Dashboard saved as "${customName}" in folder ${purchaseOrderFolderId}`);
+      }
 
       const default_columns = [
         'base_explore.business_unit_po',
@@ -146,201 +220,123 @@ export async function POST(request: Request) {
         'vendor_idname'
     ];
       const selectedColumns = searchParams.getAll("columns") || default_columns;
-  
-      // console.log('Selected Columns:', selectedColumns);
-
-      const targetFolderId = "30";
-      const copy_dashboard_title = "Purchase Order Yogesh";
-
-      const searchResults = await sdk.ok(
-        sdk.search_dashboards({
-          title: copy_dashboard_title,
-          folder_id: targetFolderId
-        })
-      );
-
-      let copiedDashboardExist = false;
-      let matchedDashboardId = undefined;
-
-      if (searchResults.length === 0) {
-        console.log('No dashboard found with that title in the folder.');
-        // Dashboard does NOT exist — possibly proceed to copy/create
-        matchedDashboardId = originalDashboardId; // assuming this is defined elsewhere
-      } else {
-        if (searchResults.length > 1) {
-          console.warn('Multiple dashboards found with the same title. Choosing the first one.');
-        }
-        // Dashboard exists — get ID and mark as such
-        matchedDashboardId = searchResults[0].id;
-        copiedDashboardExist = true;
-      }
-
-      console.log('matchDashboard id is ',matchedDashboardId, ' and copiedDAshboardExist is ', copiedDashboardExist);
-      
-      
+            
       if (dashboardUpdateStatus) {
-        console.log('Starting dashboard duplication and customization');
+        console.log('Starting dashboard update with dashboard it ',currentDashboardId);
+        if(currentDashboardId === originalDashboardId){ 
+          throw new Error('original dashboard can not be updated');
+          return;
+      }
            
         const tileToModifyTitle = "Purchase Orders";
 
-        let copiedDashboardId = null;
+        const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
+        const dashboardElements = dashboard.dashboard_elements;
+        if(!dashboardElements) throw new Error("Missing dashboard elements in current dashbaord");
 
-        if(copiedDashboardExist){
-          // 1. Copy the dashboard to the target folder
-          copiedDashboardId = matchedDashboardId;
-        }
-      else{
-        
-        const copiedDashboard = await sdk.ok(
-          sdk.copy_dashboard(originalDashboardId, targetFolderId)
-        );
-      
-        if(copiedDashboard.id){ 
-          const updatedDashboard = await sdk.ok(
-          sdk.update_dashboard(copiedDashboard.id, {title: "Purchase Order Yogesh"})
-        );
-      }
-        copiedDashboardId = copiedDashboard.id!;
-        console.log(`Copied dashboard ID: ${copiedDashboardId}`);
-
-      }
-
-      if (!copiedDashboardId ) {
-        throw new Error(`copiedDashboardId with ${copiedDashboardId} not found `);
-      }
-            
-        // 2. Fetch the dashboard elements
-        const dashboardElements = await sdk.ok(
-          sdk.dashboard_dashboard_elements(copiedDashboardId)
-        );
-
-              
-        // 3. Find the tile to modify
+        // Find the tile to modify
         const tileToModify = dashboardElements.find(e => e.title === tileToModifyTitle);
-      
         if (!tileToModify || !tileToModify.id ) {
           throw new Error(`Tile with ${tileToModifyTitle} not found or has no query`);
         }
+        // console.log('tileto modify is this ',tileToModify);
         
-        // 4. Get the original query
-        const originalQuery = await sdk.ok(sdk.query(tileToModify.query_id!));
+        // Get the original query
+        try{
+          const originalQuery = await sdk.ok(sdk.query(tileToModify.query_id!));
+          // Create a new query with updated fields
+          const { id, client_id, slug, ...restOfOriginalQuery } = originalQuery;
+          const newQuery = await sdk.ok(
+            sdk.create_query({
+              ...restOfOriginalQuery,
+              fields: selectedColumns, // Replace with your custom field list
+              client_id: `custom_client_id_${Date.now()}`,
+            })
+          );
       
-        // 5. Create a new query with updated fields
-        const { id, client_id, slug, ...restOfOriginalQuery } = originalQuery;
+          // Update the dashboard element to use the new query
+          await sdk.ok(
+            sdk.update_dashboard_element(tileToModify.id, {
+              query_id: newQuery.id,
+            })
+          );
+        }
+        catch (error: any) {
+          console.log('error in updating dashboard table columns');
+          console.error("Error:", error);
+        }
+        
+        console.log('Dashboard table columns  modified successfully');
       
-        const newQuery = await sdk.ok(
-          sdk.create_query({
-            ...restOfOriginalQuery,
-            fields: selectedColumns, // Replace with your custom field list
-            client_id: `custom_client_id_${Date.now()}`,
-          })
-        );
-      
+        // Get filter columns from params
+        const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
+        // Fetch dashboard to get existing filters
+        const existingFilters = dashboard.dashboard_filters || [];
+        // console.log('existingfilters are ', existingFilters);
 
-        // 6. Update the dashboard element to use the new query
-        await sdk.ok(
-          sdk.update_dashboard_element(tileToModify.id, {
-            query_id: newQuery.id,
-          })
-        );
-      
-        console.log('Dashboard duplicated and modified successfully');
-        console.log('New Dashboard ID:', copiedDashboardId);
-      
-      // Get filter columns from params
-const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
-console.log('selectedfilters dim are ', selectedFilterDimensions);
+        // Remove filters that are no longer selected
+        for (const existingFilter of existingFilters) {
+          if (existingFilter.dimension && !selectedFilterDimensions.includes(existingFilter.dimension)) {
+            await sdk.ok(sdk.delete_dashboard_filter(existingFilter.id!));
+            // console.log(`Removed filter: ${existingFilter.name}`);
+          }
+        }
 
-// Fetch dashboard to get existing filters
-const dashboard = await sdk.ok(sdk.dashboard(copiedDashboardId));
-const existingFilters = dashboard.dashboard_filters || [];
+        const filterNameMap: Record<string, string> = {
+          'base_explore.business_unit_gl': 'Business Unit GL',
+          'base_explore.mfg_catalog': 'Mfg Catalog',
+          'base_explore.vendor_catalog': 'Vendor Catalog',
+          'base_explore.po_dt_date': 'Po Dt Date',
+          'base_explore.vendor_id_name': 'Vendor ID/Name',
+          'base_explore.po_id': 'PO ID',
+          'base_explore.req_id': 'Req ID',
+          'base_explore.item_id_descr': 'Item ID/Decription',
+          'base_explore.dept_id_descr': 'Dept ID/Descr',
+          'base_explore.shipto_id': 'Shipto ID'
+        };
 
-// console.log('existingfilters are ', existingFilters);
+        // Update or Create Filters for selected dimensions
+        for (const dimension of selectedFilterDimensions) {
+          const match = existingFilters.find((f: any) => f.dimension === dimension);
+          const filterName = filterNameMap[dimension] || dimension; // dimension.split(".").pop()?.replace(/_/g, " ");
+          const filterDefaultValue = filterName ? (filtersFromRequest[filterName] || "") : "";
+          const filterData = {
+            dashboard_id: currentDashboardId,
+            title: filterName, // dimension.split(".").pop()?.replace(/_/g, " ") || dimension,
+            type: "field_filter",
+            model: "supply_chain",
+            explore: "all_pos_v1",
+            dimension,
+            row: 0, 
+            allow_multiple_values: true,
+            required: false,
+            name: filterName,
+            default_value: filterDefaultValue,
+            ui_config: {
+              display: "popover",
+              type: "advanced"
+            },
+            listens_to_filters: []
+          };
 
-// Step 1: Remove filters that are no longer selected
-for (const existingFilter of existingFilters) {
-  if (existingFilter.dimension && !selectedFilterDimensions.includes(existingFilter.dimension)) {
-    await sdk.ok(sdk.delete_dashboard_filter(existingFilter.id!));
-    // console.log(`Removed filter: ${existingFilter.name}`);
-  }
-}
+          let filterId;
+          if (match && match.id) {
+            // Update existing filter
+            const updated_filters = await sdk.ok(sdk.update_dashboard_filter(match.id!, filterData));
+          } 
+          else{
+            const newFilter = await sdk.ok(sdk.create_dashboard_filter(filterData));
+            filterId = newFilter.id;
+          }
+      }
 
-
-const filterNameMap: Record<string, string> = {
-  'base_explore.business_unit_gl': 'Business Unit GL',
-  'base_explore.mfg_catalog': 'Mfg Catalog',
-  'base_explore.vendor_catalog': 'Vendor Catalog',
-  'base_explore.po_dt_date': 'Po Dt Date',
-  'base_explore.vendor_id_name': 'Vendor ID/Name',
-  'base_explore.po_id': 'PO ID',
-  'base_explore.req_id': 'Req ID',
-  'base_explore.item_id_descr': 'Item ID/Decription',
-  'base_explore.dept_id_descr': 'Dept ID/Descr',
-  'base_explore.shipto_id': 'Shipto ID'
-};
-
-// Step 2: Update or Create Filters for selected dimensions
-for (const dimension of selectedFilterDimensions) {
-  const match = existingFilters.find((f: any) => f.dimension === dimension);
-
-  const filterName = filterNameMap[dimension] || dimension; // dimension.split(".").pop()?.replace(/_/g, " ");
-  const filterDefaultValue = filterName ? (filtersFromRequest[filterName] || "") : "";
-  const filterData = {
-    dashboard_id: copiedDashboardId,
-    title: filterName, // dimension.split(".").pop()?.replace(/_/g, " ") || dimension,
-    type: "field_filter",
-    model: "supply_chain",
-    explore: "all_pos_v1",
-    dimension,
-    row: 0, // Adjust layout order as needed
-    allow_multiple_values: true,
-    required: false,
-    name: filterName,
-    default_value: filterDefaultValue,
-    ui_config: {
-      display: "popover",
-      type: "advanced"
-    },
-    listens_to_filters: []
-  };
-
-  console.log('filter values are ',filterDefaultValue);
-
-  let filterId;
-  if (match && match.id) {
-    // Update existing filter
-    // console.log('match found,triel')
-    const updated_filters = await sdk.ok(sdk.update_dashboard_filter(match.id!, filterData));
-    // console.log(`Updated filter: ${updated_filters}`);
-  } 
-  else{
-    const newFilter = await sdk.ok(sdk.create_dashboard_filter(filterData));
-    filterId = newFilter.id;
-    // console.log(`Created filter: ${dimension}`);
-    // console.log('new filter is ',newFilter);
-  }
-  // createdOrUpdatedFilters.push({ dimension, id: filterId });
-  }
-
-  await ensureTileListeners(
-    sdk,
-    copiedDashboardId,
-    selectedFilterDimensions,
-    filterNameMap
-  );
-
-  await sdk.ok(sdk.update_dashboard(copiedDashboardId, { title: dashboard.title }));
-  currentDashboardId = copiedDashboardId;
+  // add listeners for tiles if listenes are not there for certain columns
+  await ensureTileListeners(sdk, currentDashboardId, selectedFilterDimensions, filterNameMap);
+  console.log('updated filter columns and their default value');
 
 }
-      
-
     console.log('********_______________________________________***************');
     console.log('now filter values part');
-    
-    if(copiedDashboardExist && matchedDashboardId){
-      currentDashboardId = matchedDashboardId;
-    }
 
     console.log('currentDashboardId is ', currentDashboardId);
     const allowedMeasures = [
@@ -353,8 +349,8 @@ for (const dimension of selectedFilterDimensions) {
     if (!allowedMeasures.includes(selectedMeasure)) {
       throw new Error(`Invalid measure: ${selectedMeasure}`);
     }
-
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
+
     const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
       name: filter.name,
       title: filter.title,
@@ -364,94 +360,70 @@ for (const dimension of selectedFilterDimensions) {
       required: filter.required,
     })) || [];
 
-
-    const defaultFilterDimensions = defaultFilters.map(f => f.dimension).filter(Boolean) || [];
-
-    console.log('default filters dimensions  are ',defaultFilterDimensions);
-
     const model = "supply_chain";
     const view = "all_pos_v1";
+    // Fetch unique filter dimension
+    const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
+    let filterDimensions;
+    if(searchParams.getAll("filterDimensions").length >0){
+      filterDimensions = searchParams.getAll("filterDimensions");
+    }
+    else{
+      filterDimensions = uniqueDimensions;
+    }
 
-
-        // Fetch distinct values for each unique filter dimension
-        const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
-
-        // let filterDimensions = searchParams.getAll("filterDimensions")|| uniqueDimensions;
-        // Get all filter dimensions from query params
-        let filterDimensions;
-        if(searchParams.getAll("filterDimensions").length >0){
-          filterDimensions = searchParams.getAll("filterDimensions");
-        }
-        else{
-          filterDimensions = uniqueDimensions;
-        }
-
-        const dimensionValuesMap = await Promise.all(
-          filterDimensions.map(async (dimension) => {
-                if (!dimension) return { dimension, values: [] };
-
-                try {
-                    const queryPayload = {
-                        model,
-                        view,
-                        fields: [dimension, selectedMeasure], 
-                        sorts: [`${selectedMeasure} desc`], 
-                        limit: "5",
-                    };
-
-                    const query = await sdk.ok(sdk.create_query(queryPayload));
-                    if (!query.id) {
-                        throw new Error(`Query ID is undefined for dimension ${dimension}`);
-                    }
-
-                    const queryResult = await sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
-
-                    const parsedValues = Array.isArray(queryResult) ? queryResult : [];
-                    const allValues = parsedValues
-                        .map((row: Record<string, any>) => ({
-                            value: String(row[dimension]),
-                            count: Number(row[selectedMeasure]) || 0,
-                        }))
-                        .filter(({ value }) => value !== null && value !== undefined);
-
-                    const formattedValues = allValues.map(({ value, count }) => `${value} (${count})`);
-                    return { dimension, values: formattedValues };
-                } catch (queryError) {
-                    console.error(`Error fetching values for dimension ${dimension}:`, queryError);
-                    return { dimension, values: [] };
-                }
-            })
-        );
-
-        // After getting filtersWithValues
-        const filtersWithValues = defaultFilters
-        .map(filter => {
-          const match = dimensionValuesMap.find(d => d.dimension === filter.dimension);
-          return {
-            ...filter,
-            values: match?.values || [],
+  // fetch filter values corresponding to selected filter dimensions
+  const dimensionValuesMap = await Promise.all(
+    filterDimensions.map(async (dimension) => {
+      if (!dimension) return { dimension, values: [] };
+      try {
+          const queryPayload = {
+            model,
+            view,
+            fields: [dimension, selectedMeasure], 
+            sorts: [`${selectedMeasure} desc`], 
+            limit: "5",
           };
-        });
+          const query = await sdk.ok(sdk.create_query(queryPayload));
+          if (!query.id) {
+              throw new Error(`Query ID is undefined for dimension ${dimension}`);
+          }
 
- console.log('filterwith values ',filtersWithValues);
- console.log('filtersfrom request ',filtersFromRequest);
+          const queryResult = await sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
+          const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+          const allValues = parsedValues.map((row: Record<string, any>) => ({
+            value: String(row[dimension]),
+            count: Number(row[selectedMeasure]) || 0,
+            })).filter(({ value }) => value !== null && value !== undefined);
 
-// Convert to URLSearchParams
-// const filterParams = new URLSearchParams(filtersFromRequest).toString();
-const filterParams = Object.keys(filtersFromRequest).length > 0
-            ? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`
-            : '';
+          const formattedValues = allValues.map(({ value, count }) => `${value} (${count})`);
+          return { dimension, values: formattedValues };
+      } catch (queryError) {
+          console.error(`Error fetching values for dimension ${dimension}:`, queryError);
+          return { dimension, values: [] };
+      }
+      })
+  );
 
-let queryParams = '';
-queryParams = filterParams ? `?${filterParams}`: '';
+  // After getting filtersWithValues
+  const filtersWithValues = defaultFilters
+  .map(filter => {
+    const match = dimensionValuesMap.find(d => d.dimension === filter.dimension);
+    return {
+      ...filter,
+      values: match?.values || [],
+    };
+  });
 
+  const filterParams = Object.keys(filtersFromRequest).length > 0? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`: '';
 
-// Final embed URL
-const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}}`;
+  let queryParams = '';
+  queryParams = filterParams ? `?${filterParams}`: '';
 
-      console.log('embedUrl is ', embedUrl);
-      return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, defaultFilterColumns: defaultFilterDimensions }, { status: 200 });
-  
+  // Final embed URL
+  const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}}`;
+  console.log('embedUrl is ', embedUrl);
+  return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId }, { status: 200 });
     } catch (error: any) {
       console.error("Error:", error);
       return NextResponse.json({ error: error.message }, { status: 500 });
