@@ -14,6 +14,7 @@ export default function PurchaseOrderDashboard() {
   const [isColumnSelectionExpanded, setIsColumnSelectionExpanded] = useState(false);
   const [isFilterColumnSelectionExpanded, setIsFilterColumnSelectionExpanded] = useState(false);
   const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
+  const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
   
   // Default column list for table
   const defaultColumns = [
@@ -109,6 +110,13 @@ export default function PurchaseOrderDashboard() {
         }
 
         setSelectedFilterValues({});
+
+        // Set default filter columns only on first load
+        if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
+          const initialSelected = data.filters.map((f: any) => f.dimension);
+          setSelectedFilterColumns(initialSelected);
+        }
+        
       } else {
         throw new Error(data.error || "Failed to load dashboard.");
       }
@@ -161,8 +169,6 @@ export default function PurchaseOrderDashboard() {
   //   'base_explore.vendor_catalog',
   //   'base_explore.mfg_catalog'
   // ]
-
-
 
   return (
     <div className="min-h-screen bg-gray-100 p-6">
