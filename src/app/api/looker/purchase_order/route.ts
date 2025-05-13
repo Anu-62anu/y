@@ -59,11 +59,8 @@ async function ensureTileListeners(
     }
 
     
-
     const filterable = element.result_maker.filterables[0];
     const currentListens = filterable.listen || [];
-
-    
 
     for (const dimension of selectedFilterDimensions) {
       const alreadyListening = currentListens.some(
@@ -91,15 +88,9 @@ async function ensureTileListeners(
           }
         })
       );
-
-      
-
       const updated_listens = updated_element.result_maker.filterables[0].listen;
       console.log('now, the updated listens are ',updated_listens);
 
-      // console.log(
-      //   `Added listener "${dimension}" to tile "${element.title}"`
-      // );
     }
   }
 }
@@ -116,7 +107,6 @@ export async function POST(request: Request) {
       let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
       const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
       console.log('dashboardUpdateStatus is ',dashboardUpdateStatus);
-
 
       const filtersFromRequest = Object.fromEntries(searchParams.entries());
       console.log('filtersfromrequest are ',filtersFromRequest);
@@ -365,18 +355,6 @@ for (const dimension of selectedFilterDimensions) {
     }
 
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-
-    // const dashboardElements = dashboard.dashboard_elements;
-    // const tileToModifyTitle = "Purchase Orders";
-    // if(!dashboardElements){
-    //   return;
-    // }
-    // const tileToModify = dashboardElements.find(e => e.title === tileToModifyTitle);
-    // if(tileToModify && tileToModify.result_maker && tileToModify.result_maker.filterables){
-    //   console.log('current dashboard filterables are ', tileToModify.result_maker.filterables[0].listen)
-    // }
-
-
     const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
       name: filter.name,
       title: filter.title,
@@ -386,7 +364,10 @@ for (const dimension of selectedFilterDimensions) {
       required: filter.required,
     })) || [];
 
-    // console.log('default filters are ',dashboard.dashboard_filters);
+
+    const defaultFilterDimensions = defaultFilters.map(f => f.dimension).filter(Boolean) || [];
+
+    console.log('default filters dimensions  are ',defaultFilterDimensions);
 
     const model = "supply_chain";
     const view = "all_pos_v1";
@@ -395,9 +376,15 @@ for (const dimension of selectedFilterDimensions) {
         // Fetch distinct values for each unique filter dimension
         const uniqueDimensions = [...new Set(defaultFilters.map(filter => filter.dimension))];
 
-        let filterDimensions = searchParams.getAll("filterDimensions")|| uniqueDimensions;
-
-        // console.log('Filter Dimensions to Fetch:', filterDimensions);
+        // let filterDimensions = searchParams.getAll("filterDimensions")|| uniqueDimensions;
+        // Get all filter dimensions from query params
+        let filterDimensions;
+        if(searchParams.getAll("filterDimensions").length >0){
+          filterDimensions = searchParams.getAll("filterDimensions");
+        }
+        else{
+          filterDimensions = uniqueDimensions;
+        }
 
         const dimensionValuesMap = await Promise.all(
           filterDimensions.map(async (dimension) => {
@@ -446,11 +433,8 @@ for (const dimension of selectedFilterDimensions) {
           };
         });
 
-// console.log('filterwith values are ',filtersWithValues);
-
-
-
-// console.log('filtersfrom request ',filtersFromRequest);
+ console.log('filterwith values ',filtersWithValues);
+ console.log('filtersfrom request ',filtersFromRequest);
 
 // Convert to URLSearchParams
 // const filterParams = new URLSearchParams(filtersFromRequest).toString();
@@ -466,7 +450,7 @@ queryParams = filterParams ? `?${filterParams}`: '';
 const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}}`;
 
       console.log('embedUrl is ', embedUrl);
-      return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId }, { status: 200 });
+      return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, defaultFilterColumns: defaultFilterDimensions }, { status: 200 });
   
     } catch (error: any) {
       console.error("Error:", error);
