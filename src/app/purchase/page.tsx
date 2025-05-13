@@ -15,6 +15,7 @@ export default function PurchaseOrderDashboard() {
   const [isFilterColumnSelectionExpanded, setIsFilterColumnSelectionExpanded] = useState(false);
   const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
   const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
+  const [dashboardNameInput, setDashboardNameInput] = useState("");
   
   // Default column list for table
   const defaultColumns = [
@@ -56,7 +57,7 @@ export default function PurchaseOrderDashboard() {
   const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
   // Fetch dashboard data from backend
-  const fetchDashboard = async (isUpdate: boolean = false) => {
+  const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false) => {
     try {
       setLoading(true);
       setError(null);
@@ -83,8 +84,14 @@ export default function PurchaseOrderDashboard() {
       if (isUpdate) {
         queryString.set("dashboard_update", "true");
       }
-
-      console.log('Full Query String:', queryString.toString());
+      if (isSave) {
+        if (!dashboardNameInput.trim()) {
+          alert("Please enter a valid dashboard name.");
+          return;
+        }
+        queryString.set("dashboard_saved", "true");
+        queryString.set("name", dashboardNameInput);
+      }
 
       const response = await fetch(`/api/looker/purchase_order?${queryString.toString()}`, {
         method: "POST",
@@ -101,7 +108,7 @@ export default function PurchaseOrderDashboard() {
           setCurrentDashboardId(data.dashboardId);
         }
 
-        if (!currentDashboardId || isUpdate) {
+        if (!currentDashboardId || isUpdate || isSave) {
           const initialFilters = data.filters.reduce((acc: any, f: any) => {
             acc[f.name] = "";
             return acc;
@@ -110,13 +117,17 @@ export default function PurchaseOrderDashboard() {
         }
 
         setSelectedFilterValues({});
+        ////------------------------------------------------------------------
+        if (isSave) {
+          setDashboardNameInput(""); // Clear after save
+        }
 
         // Set default filter columns only on first load
         if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
           const initialSelected = data.filters.map((f: any) => f.dimension);
           setSelectedFilterColumns(initialSelected);
         }
-        
+
       } else {
         throw new Error(data.error || "Failed to load dashboard.");
       }
@@ -207,17 +218,37 @@ export default function PurchaseOrderDashboard() {
           {/* Update Buttons */}
           <div className="mb-4 space-y-2">
             <button
-              onClick={() => fetchDashboard(true)}
+              onClick={() => fetchDashboard(true, false)}
               className="w-full bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none focus:bg-blue-600"
             >
               Update Dashboard
             </button>
             <button
-              onClick={() => fetchDashboard(false)}
+              onClick={() => fetchDashboard(false, false)}
               className="w-full bg-green-500 text-white px-4 py-2 rounded-md hover:bg-green-600 focus:outline-none focus:bg-green-600"
             >
               Apply Filters
             </button>
+            <button
+              onClick={() => fetchDashboard(false, true)}
+              className="w-full bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700 focus:outline-none"
+            >
+              Save as Dashboard
+            </button>
+          </div>
+
+          {/* Input Field for Save As Dashboard */}
+          <div className="mb-4">
+            <label className="block mb-2">
+              Dashboard Name:
+            </label>
+            <input
+              type="text"
+              placeholder="Enter dashboard name"
+              value={dashboardNameInput}
+              onChange={(e) => setDashboardNameInput(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+            />
           </div>
 
           {/* Expand/Collapse Button for Column Selection */}
