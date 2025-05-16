@@ -96,43 +96,28 @@ async function ensureTileListeners(
 }
 
 async function getOrCreatePurchaseOrderFolder(sdk: any, parentFolderId: string): Promise<string> {
-  // // Step 1: Check if parent folder exists
-  // try{
-  //   const parentFolder = await sdk.ok(sdk.folder(parentFolderId));
-  //   if (!parentFolder || !parentFolder.id) {
-  //     throw new Error(`Parent folder "${parentFolderId}" does not exist or cannot be accessed`);
-  //   }
-  // }
-  // catch(error){
-  //   throw new Error('error in finding parentFolder');
-  // }  
-
-
-  // Step 2: Search for existing "purchase order"
+  const parentFolder = await sdk.ok(sdk.folder(parentFolderId));
   const existingFolders = await sdk.ok(
-    sdk.search_folders({ name: "purchase order", parent_folder_id: parentFolderId })
+    sdk.search_folders({ name: "purchase order", parent_id: parentFolderId })
   );
 
   if (existingFolders.length > 0) {
     console.log('Found existing folder:', existingFolders[0].id);
     return existingFolders[0].id!;
   }
-
-  // Step 3: Try to create folder
   try {
     const newFolder = await sdk.ok(
       sdk.create_folder({
         name: "purchase order",
-        parent_folder_id: parentFolderId
+        parent_id: parentFolderId
       })
     );
     console.log('New folder created with ID:', newFolder.id);
     return newFolder.id!;
-  } catch (error) {
-    console.error('Failed to create folder:', error);
+  } catch (error: any) {
+    console.error('Failed to create folder:', error.message);
     throw new Error(`Could not create "purchase order" folder under folder ${parentFolderId}`);
   }
-
 }
 
 export async function POST(request: Request) {
