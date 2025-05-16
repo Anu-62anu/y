@@ -17,7 +17,8 @@ export default function PurchaseOrderDashboard() {
   const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
   const [dashboardNameInput, setDashboardNameInput] = useState("");
   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
-const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
+  const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
+  const [selectedDashboardToSwitch, setSelectedDashboardToSwitch] = useState<string | null>(null);
   
   // Default column list for table
   const defaultColumns = [
@@ -59,7 +60,7 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
   const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
   // Fetch dashboard data from backend
-  const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false, switchDashboard: boolean = false) => {
+  const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false, switchDashboard: boolean = false, saveWorkStatus: boolean = false) => {
     try {
       setLoading(true);
       setError(null);
@@ -97,7 +98,11 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 
       if (switchDashboard) {
         queryString.set("switch_dashboard", "true");
-        queryString.set("selected_dashboard_id", currentDashboardId!);
+        queryString.set("selected_dashboard_id", selectedDashboardToSwitch!);
+      }
+
+      if (saveWorkStatus) {
+        queryString.set("save_work_status", "true"); //so that user can save work before switch dashboard
       }
 
       const response = await fetch(`/api/looker/purchase_order?${queryString.toString()}`, {
@@ -223,7 +228,7 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
             <select
               id="dashboard-select"
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-              onChange={(e) => setCurrentDashboardId(e.target.value)}
+              onChange={(e) => setSelectedDashboardToSwitch(e.target.value)}
               value={currentDashboardId || ""}
             >
               <option value="">Choose a dashboard...</option>
@@ -235,11 +240,13 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
             </select>
           </div>
 
-
           {/* Update Buttons */}
           <div className="mb-4 space-y-2">
           <button
-              onClick={() => fetchDashboard(false, false, true)}
+              onClick={() => {
+                const proceed = window.confirm("Do you want to save first?");
+                fetchDashboard(false, false, true, proceed);
+              }}
               className="w-full bg-orange-500 text-white px-4 py-2 rounded-md hover:bg-orange-600 focus:outline-none"
             >
               Switch Dashboard
@@ -450,6 +457,7 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 }
 
 
+
 // "use client";
 // import Link from "next/link";
 // import { useEffect, useState } from "react";
@@ -468,6 +476,8 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //   const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
 //   const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
 //   const [dashboardNameInput, setDashboardNameInput] = useState("");
+//   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
+// const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
   
 //   // Default column list for table
 //   const defaultColumns = [
@@ -509,7 +519,7 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //   const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
 //   // Fetch dashboard data from backend
-//   const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false) => {
+//   const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false, switchDashboard: boolean = false) => {
 //     try {
 //       setLoading(true);
 //       setError(null);
@@ -545,6 +555,11 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //         queryString.set("name", dashboardNameInput);
 //       }
 
+//       if (switchDashboard) {
+//         queryString.set("switch_dashboard", "true");
+//         queryString.set("selected_dashboard_id", currentDashboardId!);
+//       }
+
 //       const response = await fetch(`/api/looker/purchase_order?${queryString.toString()}`, {
 //         method: "POST",
 //         headers: { "Content-Type": "application/json" },
@@ -560,7 +575,7 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //           setCurrentDashboardId(data.dashboardId);
 //         }
 
-//         if (!currentDashboardId || isUpdate || isSave) {
+//         if (!currentDashboardId || isUpdate || isSave || switchDashboard) {
 //           const initialFilters = data.filters.reduce((acc: any, f: any) => {
 //             acc[f.name] = "";
 //             return acc;
@@ -569,6 +584,12 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //         }
 
 //         setSelectedFilterValues({});
+
+//         if (data.dashboardList && Array.isArray(data.dashboardList)) {
+//           setDashboardOptions(data.dashboardList);
+//         }
+
+
 //         ////------------------------------------------------------------------
 //         if (isSave) {
 //           setDashboardNameInput(""); // Clear after save
@@ -620,19 +641,6 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //     }
 //   };
 
-//   // [
-//   //   'base_explore.item_id_descr',
-//   //   'base_explore.po_dt_date',
-//   //   'base_explore.req_id',
-//   //   'base_explore.po_id',
-//   //   'base_explore.vendor_id_name',
-//   //   'base_explore.business_unit_gl',
-//   //   'base_explore.shipto_id',
-//   //   'base_explore.dept_id_descr',
-//   //   'base_explore.vendor_catalog',
-//   //   'base_explore.mfg_catalog'
-//   // ]
-
 //   return (
 //     <div className="min-h-screen bg-gray-100 p-6">
 //       {/* Header */}
@@ -667,8 +675,35 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //             </p>
 //           </div>
 
+//       {/* Dropdown for selecting dashboard */}
+//       <div className="mb-4">
+//             <label htmlFor="dashboard-select" className="block mb-2 font-medium">
+//               Select Dashboard
+//             </label>
+//             <select
+//               id="dashboard-select"
+//               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+//               onChange={(e) => setCurrentDashboardId(e.target.value)}
+//               value={currentDashboardId || ""}
+//             >
+//               <option value="">Choose a dashboard...</option>
+//               {dashboardOptions.map(option => (
+//                 <option key={option.id} value={option.id}>
+//                   {option.title}
+//                 </option>
+//               ))}
+//             </select>
+//           </div>
+
+
 //           {/* Update Buttons */}
 //           <div className="mb-4 space-y-2">
+//           <button
+//               onClick={() => fetchDashboard(false, false, true)}
+//               className="w-full bg-orange-500 text-white px-4 py-2 rounded-md hover:bg-orange-600 focus:outline-none"
+//             >
+//               Switch Dashboard
+//             </button>
 //             <button
 //               onClick={() => fetchDashboard(true, false)}
 //               className="w-full bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none focus:bg-blue-600"
@@ -873,3 +908,4 @@ const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(nu
 //     </div>
 //   );
 // }
+
