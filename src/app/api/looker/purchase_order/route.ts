@@ -95,6 +95,7 @@ async function ensureTileListeners(
   }
 }
 
+
 async function getOrCreatePurchaseOrderFolder(sdk: any, parentFolderId: string): Promise<string> {
   const parentFolder = await sdk.ok(sdk.folder(parentFolderId));
   const existingFolders = await sdk.ok(
@@ -120,6 +121,127 @@ async function getOrCreatePurchaseOrderFolder(sdk: any, parentFolderId: string):
   }
 }
 
+interface DashboardElement {
+  id: string;
+  title: string;
+  query_id?: string;
+  result_maker?: any; // You can refine this later
+}
+
+/**
+ * Updates the current dashboard with new columns and filters
+ */
+async function updateCurrentDashboard(
+  sdk: any,
+  currentDashboardId: string,
+  originalDashboardId: string,
+  selectedColumns: string[],
+  selectedFilterDimensions: string[],
+  filtersFromRequest: Record<string, string>,
+  filterNameMap: Record<string, string>
+): Promise<void> {
+  console.log('Starting dashboard update with dashboard ID:', currentDashboardId);
+
+  if (currentDashboardId === originalDashboardId) {
+    throw new Error('Original dashboard cannot be updated');
+  }
+
+  const tileToModifyTitle = "Purchase Orders";
+
+  const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
+  const dashboardElements = dashboard.dashboard_elements as DashboardElement[] | undefined;
+
+  if (!dashboardElements) {
+    throw new Error("Missing dashboard elements in current dashboard");
+  }
+
+  // Find the tile to modify
+  const tileToModify = dashboardElements?.find((e: DashboardElement) => e.title === tileToModifyTitle);
+
+  if (!tileToModify || !tileToModify.id) {
+    throw new Error(`Tile "${tileToModifyTitle}" not found or has no query`);
+  }
+
+  // Get the original query
+  try {
+    const originalQuery = await sdk.ok(sdk.query(tileToModify.query_id!));
+
+    // Create a new query with updated fields
+    const { id, client_id, slug, ...restOfOriginalQuery } = originalQuery;
+
+    const newQuery = await sdk.ok(
+      sdk.create_query({
+        ...restOfOriginalQuery,
+        fields: selectedColumns,
+        client_id: `custom_client_id_${Date.now()}`
+      })
+    );
+
+    // Update the dashboard element to use the new query
+    await sdk.ok(
+      sdk.update_dashboard_element(tileToModify.id, {
+        query_id: newQuery.id,
+      })
+    );
+
+    console.log('Dashboard table columns modified successfully');
+
+    // Remove filters that are no longer selected
+    const existingFilters = dashboard.dashboard_filters || [];
+
+    for (const existingFilter of existingFilters) {
+      if (existingFilter.dimension && !selectedFilterDimensions.includes(existingFilter.dimension)) {
+        await sdk.ok(sdk.delete_dashboard_filter(existingFilter.id!));
+      }
+    }
+
+    // Update or create filters
+    for (const dimension of selectedFilterDimensions) {
+      const match = existingFilters.find((f: any) => f.dimension === dimension);
+      const filterName = filterNameMap[dimension] || dimension;
+
+      const filterDefaultValue = filterName ? (filtersFromRequest[filterName] || "") : "";
+
+      const filterData = {
+        dashboard_id: currentDashboardId,
+        title: filterName,
+        type: "field_filter",
+        model: "supply_chain",
+        explore: "all_pos_v1",
+        dimension,
+        row: 0,
+        allow_multiple_values: true,
+        required: false,
+        name: filterName,
+        default_value: filterDefaultValue,
+        ui_config: {
+          display: "popover",
+          type: "advanced"
+        },
+        listens_to_filters: []
+      };
+
+      if (match && match.id) {
+        // Update existing filter
+        await sdk.ok(sdk.update_dashboard_filter(match.id!, filterData));
+      } else {
+        // Create new filter
+        const newFilter = await sdk.ok(sdk.create_dashboard_filter(filterData));
+      }
+    }
+
+    // Ensure tile listeners are added
+    await ensureTileListeners(sdk, currentDashboardId, selectedFilterDimensions, filterNameMap);
+    console.log('Updated filter columns and their default values');
+
+  } catch (error: any) {
+    console.error('Error in updating dashboard table columns:', error.message);
+    throw error;
+  }
+}
+
+// *************************************************************************************************************************************
+
 export async function POST(request: Request) {
     console.log('___________________________________________________________');
     try {
@@ -134,45 +256,19 @@ export async function POST(request: Request) {
       let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
       const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
       const dashboardSavedStatus = searchParams.get("dashboard_saved") === "true";
-      const switchDashboardStatus = searchParams.get("switch_dashboard") === "true";
-      console.log('dashboardUpdateStatus is ',dashboardUpdateStatus, ' dashboardSavedStatus ',dashboardSavedStatus, 'switchDashboardStatus ',switchDashboardStatus);
+      const switchDashboardStatus = searchParams.get("switch_dashboard") === "true"; // save_work_status
+      const saveWorkStatus = searchParams.get("save_work_status") === "true";
+      console.log('dashboardUpdateStatus is ',dashboardUpdateStatus, ' dashboardSavedStatus ',dashboardSavedStatus, 'switchDashboardStatus ',switchDashboardStatus, 'saveWorkStatus ',saveWorkStatus);
       
       const selectedDashboardId = searchParams.get("selected_dashboard_id");
       
       const filtersFromRequest = Object.fromEntries(searchParams.entries());
-      // console.log('filtersfromrequest are ',filtersFromRequest);
+      
       const targetFolderId = "30";
-      // const copy_dashboard_title = "Purchase Order Yogesh";
-
-      // get folderid, if not exist, then make it and saved a copy of original dashboard in it
+      
       const purchaseOrderFolderId = await getOrCreatePurchaseOrderFolder(sdk, targetFolderId);
 
-      // saved a copy of current dashboard with custom name in the purchase order dashboard
-      if (dashboardSavedStatus) {
-        const customName = searchParams.get("name");
-        if (!customName) throw new Error("Missing 'name' parameter");
-
-        // Search for existing dashboard in folder
-        const existingDashboards = await sdk.ok(
-          sdk.search_dashboards({
-            title: customName,
-            folder_id: purchaseOrderFolderId
-          })
-        );
-
-        if (existingDashboards.length > 0) {
-          throw new Error(`A dashboard named "${customName}" already exists in the "purchase order" folder.`);
-        }
-  
-        const copiedDashboard = await sdk.ok(sdk.copy_dashboard(currentDashboardId, purchaseOrderFolderId));
-        await sdk.ok(sdk.update_dashboard(copiedDashboard.id!, {
-          title: customName
-        }));
-  
-        currentDashboardId = copiedDashboard.id!;
-        console.log(`Dashboard saved as "${customName}" in folder ${purchaseOrderFolderId}`);
-      }
-
+      
       const default_columns = [
         'base_explore.business_unit_po',
         'base_explore.po_id',
@@ -207,132 +303,85 @@ export async function POST(request: Request) {
         'base_explore.business_unit_gl',
         'vendor_idname'
     ];
-      const selectedColumns = searchParams.getAll("columns") || default_columns;
-            
+    const filterNameMap: Record<string, string> = {
+      'base_explore.business_unit_gl': 'Business Unit GL',
+      'base_explore.mfg_catalog': 'Mfg Catalog',
+      'base_explore.vendor_catalog': 'Vendor Catalog',
+      'base_explore.po_dt_date': 'Po Dt Date',
+      'base_explore.vendor_id_name': 'Vendor ID/Name',
+      'base_explore.po_id': 'PO ID',
+      'base_explore.req_id': 'Req ID',
+      'base_explore.item_id_descr': 'Item ID/Decription',
+      'base_explore.dept_id_descr': 'Dept ID/Descr',
+      'base_explore.shipto_id': 'Shipto ID'
+    };
+
+    const selectedColumns = searchParams.getAll("columns") || default_columns;
+      console.log('selected columns are ',selectedColumns);
+
+      const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
+        console.log('slectedfilter dimensions are ',selectedFilterDimensions);
+
+      // saved a copy of current dashboard with custom name in the purchase order dashboard
+      if (dashboardSavedStatus) {
+        
+        const customName = searchParams.get("name");
+        if (!customName) throw new Error("Missing 'name' parameter");
+
+        // Search for existing dashboard in folder
+        const existingDashboards = await sdk.ok(
+          sdk.search_dashboards({
+            title: customName,
+            folder_id: purchaseOrderFolderId
+          })
+        );
+
+        if (existingDashboards.length > 0) {
+          throw new Error(`A dashboard named "${customName}" already exists in the "purchase order" folder.`);
+        }
+  
+        const copiedDashboard = await sdk.ok(sdk.copy_dashboard(currentDashboardId, purchaseOrderFolderId));
+        await sdk.ok(sdk.update_dashboard(copiedDashboard.id!, {
+          title: customName
+        }));
+  
+        currentDashboardId = copiedDashboard.id!;
+        console.log(`Dashboard saved as "${customName}" in folder ${purchaseOrderFolderId}`);
+      }
+       
       if (dashboardUpdateStatus) {
-        console.log('Starting dashboard update with dashboard it ',currentDashboardId);
-        if(currentDashboardId === originalDashboardId){ 
-          throw new Error('original dashboard can not be updated');
-          return;
+        await updateCurrentDashboard(
+          sdk,
+          currentDashboardId,
+          originalDashboardId,
+          selectedColumns,
+          selectedFilterDimensions,
+          filtersFromRequest,
+          filterNameMap
+        );
       }
-           
-        const tileToModifyTitle = "Purchase Orders";
-
-        const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-        const dashboardElements = dashboard.dashboard_elements;
-        if(!dashboardElements) throw new Error("Missing dashboard elements in current dashbaord");
-
-        // Find the tile to modify
-        const tileToModify = dashboardElements.find(e => e.title === tileToModifyTitle);
-        if (!tileToModify || !tileToModify.id ) {
-          throw new Error(`Tile with ${tileToModifyTitle} not found or has no query`);
-        }
-        // console.log('tileto modify is this ',tileToModify);
-        
-        // Get the original query
-        try{
-          const originalQuery = await sdk.ok(sdk.query(tileToModify.query_id!));
-          // Create a new query with updated fields
-          const { id, client_id, slug, ...restOfOriginalQuery } = originalQuery;
-          const newQuery = await sdk.ok(
-            sdk.create_query({
-              ...restOfOriginalQuery,
-              fields: selectedColumns, // Replace with your custom field list
-              client_id: `custom_client_id_${Date.now()}`,
-            })
-          );
-      
-          // Update the dashboard element to use the new query
-          await sdk.ok(
-            sdk.update_dashboard_element(tileToModify.id, {
-              query_id: newQuery.id,
-            })
-          );
-        }
-        catch (error: any) {
-          console.log('error in updating dashboard table columns');
-          console.error("Error:", error);
-        }
-        
-        console.log('Dashboard table columns  modified successfully');
-      
-        // Get filter columns from params
-        const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
-        // Fetch dashboard to get existing filters
-        const existingFilters = dashboard.dashboard_filters || [];
-        // console.log('existingfilters are ', existingFilters);
-
-        // Remove filters that are no longer selected
-        for (const existingFilter of existingFilters) {
-          if (existingFilter.dimension && !selectedFilterDimensions.includes(existingFilter.dimension)) {
-            await sdk.ok(sdk.delete_dashboard_filter(existingFilter.id!));
-            // console.log(`Removed filter: ${existingFilter.name}`);
-          }
-        }
-
-        const filterNameMap: Record<string, string> = {
-          'base_explore.business_unit_gl': 'Business Unit GL',
-          'base_explore.mfg_catalog': 'Mfg Catalog',
-          'base_explore.vendor_catalog': 'Vendor Catalog',
-          'base_explore.po_dt_date': 'Po Dt Date',
-          'base_explore.vendor_id_name': 'Vendor ID/Name',
-          'base_explore.po_id': 'PO ID',
-          'base_explore.req_id': 'Req ID',
-          'base_explore.item_id_descr': 'Item ID/Decription',
-          'base_explore.dept_id_descr': 'Dept ID/Descr',
-          'base_explore.shipto_id': 'Shipto ID'
-        };
-
-        // Update or Create Filters for selected dimensions
-        for (const dimension of selectedFilterDimensions) {
-          const match = existingFilters.find((f: any) => f.dimension === dimension);
-          const filterName = filterNameMap[dimension] || dimension; // dimension.split(".").pop()?.replace(/_/g, " ");
-          const filterDefaultValue = filterName ? (filtersFromRequest[filterName] || "") : "";
-          const filterData = {
-            dashboard_id: currentDashboardId,
-            title: filterName, // dimension.split(".").pop()?.replace(/_/g, " ") || dimension,
-            type: "field_filter",
-            model: "supply_chain",
-            explore: "all_pos_v1",
-            dimension,
-            row: 0, 
-            allow_multiple_values: true,
-            required: false,
-            name: filterName,
-            default_value: filterDefaultValue,
-            ui_config: {
-              display: "popover",
-              type: "advanced"
-            },
-            listens_to_filters: []
-          };
-
-          let filterId;
-          if (match && match.id) {
-            // Update existing filter
-            const updated_filters = await sdk.ok(sdk.update_dashboard_filter(match.id!, filterData));
-          } 
-          else{
-            const newFilter = await sdk.ok(sdk.create_dashboard_filter(filterData));
-            filterId = newFilter.id;
-          }
-      }
-
-  // add listeners for tiles if listenes are not there for certain columns
-  await ensureTileListeners(sdk, currentDashboardId, selectedFilterDimensions, filterNameMap);
-  console.log('updated filter columns and their default value');
-}
 
 
     console.log('********_______________________________________***************');
     console.log('now filter values part');
 
-    if(switchDashboardStatus){
-      console.log('selectedDashboardId is ', selectedDashboardId)
-    }
 
     if(switchDashboardStatus && selectedDashboardId){
       console.log('before switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
+
+      // save existing work before switch
+      if(saveWorkStatus){
+        await updateCurrentDashboard(
+          sdk,
+          currentDashboardId,
+          originalDashboardId,
+          selectedColumns,
+          selectedFilterDimensions,
+          filtersFromRequest,
+          filterNameMap
+        );
+      }
+
       currentDashboardId = selectedDashboardId;
       console.log('after switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
     }
@@ -430,7 +479,6 @@ export async function POST(request: Request) {
   const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
   const dashboardListForUI = dashboardsInFolder.map(d => ({id: d.id!, title: d.title! }));
 
-  console.log('dashbaordLIstforUI is ', dashboardListForUI);
 
   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI }, { status: 200 });
     } catch (error: any) {
@@ -438,6 +486,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
   }
+
+
 
 // export async function POST(request: Request) {
 //     console.log('___________________________________________________________');
@@ -453,8 +503,11 @@ export async function POST(request: Request) {
 //       let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
 //       const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
 //       const dashboardSavedStatus = searchParams.get("dashboard_saved") === "true";
-//       console.log('dashboardUpdateStatus is ',dashboardUpdateStatus, ' dashboardSavedStatus ',dashboardSavedStatus);
-
+//       const switchDashboardStatus = searchParams.get("switch_dashboard") === "true";
+//       console.log('dashboardUpdateStatus is ',dashboardUpdateStatus, ' dashboardSavedStatus ',dashboardSavedStatus, 'switchDashboardStatus ',switchDashboardStatus);
+      
+//       const selectedDashboardId = searchParams.get("selected_dashboard_id");
+      
 //       const filtersFromRequest = Object.fromEntries(searchParams.entries());
 //       // console.log('filtersfromrequest are ',filtersFromRequest);
 //       const targetFolderId = "30";
@@ -637,10 +690,24 @@ export async function POST(request: Request) {
 //   // add listeners for tiles if listenes are not there for certain columns
 //   await ensureTileListeners(sdk, currentDashboardId, selectedFilterDimensions, filterNameMap);
 //   console.log('updated filter columns and their default value');
-
 // }
+
+
 //     console.log('********_______________________________________***************');
 //     console.log('now filter values part');
+
+//     if(switchDashboardStatus){
+//       console.log('selectedDashboardId is ', selectedDashboardId)
+//     }
+
+//     if(switchDashboardStatus && selectedDashboardId){
+//       console.log('before switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
+//       currentDashboardId = selectedDashboardId;
+//       console.log('after switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
+//     }
+//     else {
+//       console.log('No valid dashboard ID provided for switching.');
+//     }
 
 //     console.log('currentDashboardId is ', currentDashboardId);
 //     const allowedMeasures = [
@@ -726,8 +793,15 @@ export async function POST(request: Request) {
 
 //   // Final embed URL
 //   const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}}`;
-//   console.log('embedUrl is ', embedUrl);
-//   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId }, { status: 200 });
+//   // console.log('embedUrl is ', embedUrl);
+
+//   // After getting purchaseOrderFolderId
+//   const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
+//   const dashboardListForUI = dashboardsInFolder.map(d => ({id: d.id!, title: d.title! }));
+
+//   console.log('dashbaordLIstforUI is ', dashboardListForUI);
+
+//   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI }, { status: 200 });
 //     } catch (error: any) {
 //       console.error("Error:", error);
 //       return NextResponse.json({ error: error.message }, { status: 500 });
