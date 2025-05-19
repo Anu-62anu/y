@@ -120,6 +120,10 @@ export default function PurchaseOrderDashboard() {
           setCurrentDashboardId(data.dashboardId);
         }
 
+        if (switchDashboard) {
+          setSelectedDashboardToSwitch(null); // Clear the dropdown after switching
+        }
+
         if (!currentDashboardId || isUpdate || isSave || switchDashboard) {
           const initialFilters = data.filters.reduce((acc: any, f: any) => {
             acc[f.name] = "";
@@ -229,7 +233,7 @@ export default function PurchaseOrderDashboard() {
               id="dashboard-select"
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
               onChange={(e) => setSelectedDashboardToSwitch(e.target.value)}
-              value={currentDashboardId || ""}
+              value={selectedDashboardToSwitch || currentDashboardId || ""} 
             >
               <option value="">Choose a dashboard...</option>
               {dashboardOptions.map(option => (
@@ -244,7 +248,7 @@ export default function PurchaseOrderDashboard() {
           <div className="mb-4 space-y-2">
           <button
               onClick={() => {
-                const proceed = window.confirm("Do you want to save first?");
+                const proceed = window.confirm("Do you want to save first? Click ok, to save first and click cancel to proceed without saving the current dashboard");
                 fetchDashboard(false, false, true, proceed);
               }}
               className="w-full bg-orange-500 text-white px-4 py-2 rounded-md hover:bg-orange-600 focus:outline-none"
