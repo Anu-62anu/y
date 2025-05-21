@@ -19,45 +19,12 @@ export default function PurchaseOrderDashboard() {
   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
   const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
   const [selectedDashboardToSwitch, setSelectedDashboardToSwitch] = useState<string | null>(null);
-  
-  // Default column list for table
-  const defaultColumns = [
-    'base_explore.business_unit_po',
-    'base_explore.po_id',
-    'base_explore.po_line_nbr',
-    'base_explore.po_dt_date',
-    'base_explore.buyer_id',
-    'base_explore.hold_status',
-    'base_explore.po_status',
-    'base_explore.cancel_status',
-    'base_explore.disp_method',
-    'base_explore.qty_po',
-    'base_explore.recv_req',
-    'base_explore.item_id',
-    'base_explore.vendor_catalog',
-    'base_explore.mfg_catalog',
-    'base_explore.purchasing_uom',
-    'category_info_class.category_cd',
-    'base_explore.item_descr',
-    'base_explore.price_po',
-    'price_po_usd',
-    'base_explore.vendor_id',
-    'vendor_info.vendor_name',
-    'base_explore.vndr_loc',
-    'base_explore.req_id',
-    'base_explore.requestor_id',
-    'base_explore.deptid',
-    'department_info.dept_description',
-    'base_explore.account',
-    'base_explore.product',
-    'base_explore.project_id',
-    'base_explore.shipto_id',
-    'base_explore.business_unit_gl',
-    'vendor_idname'
-  ];
 
-  // State for column selection
-  const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
+  // const defaultColumns: string[] = [];
+  const [defaultColumns, setDefaultColumns] = useState<string[]>([]); // This will come from backend
+
+ // State for column selection
+  const [selectedColumns, setSelectedColumns] = useState<string[]>([]); // useState<string[]>(defaultColumns);
 
   // Fetch dashboard data from backend
   const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false, switchDashboard: boolean = false, saveWorkStatus: boolean = false) => {
@@ -120,6 +87,13 @@ export default function PurchaseOrderDashboard() {
           setCurrentDashboardId(data.dashboardId);
         }
 
+        // Set dynamic default columns only once
+        if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
+          setDefaultColumns(data.default_columns);
+          setSelectedColumns(data.default_columns); // Default selection
+        }
+
+        
         if (switchDashboard) {
           setSelectedDashboardToSwitch(null); // Clear the dropdown after switching
         }
@@ -308,7 +282,7 @@ export default function PurchaseOrderDashboard() {
             <div className="mb-4">
               <h2 className="text-lg font-bold mb-2">Select Columns</h2>
               <div className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
-                {defaultColumns.map((column) => (
+              {defaultColumns.map((column) => (
                   <label key={column} className="flex items-center space-x-2">
                     <input
                       type="checkbox"
@@ -461,7 +435,6 @@ export default function PurchaseOrderDashboard() {
 }
 
 
-
 // "use client";
 // import Link from "next/link";
 // import { useEffect, useState } from "react";
@@ -481,7 +454,8 @@ export default function PurchaseOrderDashboard() {
 //   const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
 //   const [dashboardNameInput, setDashboardNameInput] = useState("");
 //   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
-// const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
+//   const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
+//   const [selectedDashboardToSwitch, setSelectedDashboardToSwitch] = useState<string | null>(null);
   
 //   // Default column list for table
 //   const defaultColumns = [
@@ -523,7 +497,7 @@ export default function PurchaseOrderDashboard() {
 //   const [selectedColumns, setSelectedColumns] = useState<string[]>(defaultColumns);
 
 //   // Fetch dashboard data from backend
-//   const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false, switchDashboard: boolean = false) => {
+//   const fetchDashboard = async (isUpdate: boolean = false,  isSave: boolean = false, switchDashboard: boolean = false, saveWorkStatus: boolean = false) => {
 //     try {
 //       setLoading(true);
 //       setError(null);
@@ -561,7 +535,11 @@ export default function PurchaseOrderDashboard() {
 
 //       if (switchDashboard) {
 //         queryString.set("switch_dashboard", "true");
-//         queryString.set("selected_dashboard_id", currentDashboardId!);
+//         queryString.set("selected_dashboard_id", selectedDashboardToSwitch!);
+//       }
+
+//       if (saveWorkStatus) {
+//         queryString.set("save_work_status", "true"); //so that user can save work before switch dashboard
 //       }
 
 //       const response = await fetch(`/api/looker/purchase_order?${queryString.toString()}`, {
@@ -577,6 +555,10 @@ export default function PurchaseOrderDashboard() {
 
 //         if (data.dashboardId) {
 //           setCurrentDashboardId(data.dashboardId);
+//         }
+
+//         if (switchDashboard) {
+//           setSelectedDashboardToSwitch(null); // Clear the dropdown after switching
 //         }
 
 //         if (!currentDashboardId || isUpdate || isSave || switchDashboard) {
@@ -687,8 +669,8 @@ export default function PurchaseOrderDashboard() {
 //             <select
 //               id="dashboard-select"
 //               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-//               onChange={(e) => setCurrentDashboardId(e.target.value)}
-//               value={currentDashboardId || ""}
+//               onChange={(e) => setSelectedDashboardToSwitch(e.target.value)}
+//               value={selectedDashboardToSwitch || currentDashboardId || ""} 
 //             >
 //               <option value="">Choose a dashboard...</option>
 //               {dashboardOptions.map(option => (
@@ -699,11 +681,13 @@ export default function PurchaseOrderDashboard() {
 //             </select>
 //           </div>
 
-
 //           {/* Update Buttons */}
 //           <div className="mb-4 space-y-2">
 //           <button
-//               onClick={() => fetchDashboard(false, false, true)}
+//               onClick={() => {
+//                 const proceed = window.confirm("Do you want to save first? Click ok, to save first and click cancel to proceed without saving the current dashboard");
+//                 fetchDashboard(false, false, true, proceed);
+//               }}
 //               className="w-full bg-orange-500 text-white px-4 py-2 rounded-md hover:bg-orange-600 focus:outline-none"
 //             >
 //               Switch Dashboard
@@ -912,4 +896,3 @@ export default function PurchaseOrderDashboard() {
 //     </div>
 //   );
 // }
-
