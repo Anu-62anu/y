@@ -306,6 +306,8 @@ export async function POST(request: Request) {
       const purchaseOrderFolderId = await getOrCreatePurchaseOrderFolder(sdk, targetFolderId);
 
     const {default_columns, filterNameMap}=     await getDefaultColumnsAndFilterNameMapFromDashboard(sdk, "37", "Purchase Orders");
+    const {default_columns1, measures_list} = await fetching_defaultfilters(sdk, originalDashboardId,);
+    console.log('default_columns from model explore is  ',default_columns1, ' and measure list is ',measures_list);
 
     const selectedColumns = searchParams.getAll("columns") || default_columns;
       console.log('selected columns are ',selectedColumns);
@@ -356,7 +358,7 @@ export async function POST(request: Request) {
     console.log('********_______________________________________***************');
     console.log('now filter values part');
 
-
+    
     if(switchDashboardStatus && selectedDashboardId){
       console.log('before switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
 
@@ -473,7 +475,9 @@ export async function POST(request: Request) {
   const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
   const dashboardListForUI = dashboardsInFolder.map(d => ({id: d.id!, title: d.title! }));
 
-  console.log('default columns are ',default_columns);
+  console.log('default columns from tile are ',default_columns);
+  console.log('testing fetching explore ');
+  
 
 
   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
@@ -535,6 +539,8 @@ async function getDefaultColumnsAndFilterNameMapFromDashboard(
     throw new Error(`Tile "${tileTitle}" not found in dashboard`);
   }
 
+  // console.log('element model is ',dashboardElements.query)
+
   // console.log('tileToModify is ', tileToModify);
 
   // 🔹 Get default columns from query.fields of the tile
@@ -567,4 +573,47 @@ async function getDefaultColumnsAndFilterNameMapFromDashboard(
     default_columns,
     filterNameMap
   };
+}
+
+
+
+async function fetching_defaultfilters(sdk: any, dashboardId: string, ) {
+  // const dashboard = await sdk.ok(sdk.dashboard(dashboardId)); 
+  // const explore = dashboard.dashboard_filters?.explore;       
+  // console.log('explore is', explore);
+  const model_name = "supply_chain"; // "ps_po"; //  
+  const explore_name =  "all_pos_v1";  //"ps_po";
+
+  // const lookmlData1 = await sdk.ok(
+  //   sdk.lookml_models()
+  // );
+
+  // console.log('all lookml models are ',lookmlData1);
+
+  const lookmlData = await sdk.ok(
+      sdk.lookml_model_explore({
+        lookml_model_name: model_name,
+        explore_name: explore_name
+      })
+    );
+
+    // // Step 4: Print fields
+    // if (lookmlData.fields) {
+    //   console.log("Dimensions:");
+    //   lookmlData.fields.dimensions?.forEach((dim: any) => {
+    //     console.log(` - ${dim.name}`);
+    //   });
+
+    //   console.log("Measures:");
+    //   lookmlData.fields.measures?.forEach((measure: any) => {
+    //     console.log(` - ${measure.name}`);
+    //   });
+    // } else {
+    //   console.log("No fields found in LookML explore.");
+    // }
+
+    const default_columns1: string[] = lookmlData.fields?.dimensions?.map((dim: any) => dim.name) || [];
+    const measures_list: string[] = lookmlData.fields?.measures?.map((measure: any) => measure.name) || [];
+
+    return { default_columns1, measures_list };
 }
