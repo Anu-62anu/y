@@ -62,6 +62,11 @@ interface DashboardFilter {
   allow_multiple_values: boolean;
   required: boolean;
 }
+
+interface FilterValueMap {
+  dimension: string;
+  values: string[];
+}
 // -----------------------------------------------------------------------------------
 
 export class DashboardService {
@@ -236,10 +241,22 @@ export class DashboardService {
     const measures_list = lookml.fields?.measures?.map((m: any) => m.name) || [];
     return { default_columns1: default_columns, measures_list };
   }
+
+  async saveDashboardCopy(currentDashboardId: string, folderId: string, customName: string): Promise<string> {
+    const existingDashboards = await this.sdk.ok(
+      this.sdk.search_dashboards({ title: customName, folder_id: folderId })
+    );
+    if (existingDashboards.length > 0) {
+      throw new Error(`A dashboard named "${customName}" already exists in the folder.`);
+    }
+
+    const copiedDashboard = await this.sdk.ok(this.sdk.copy_dashboard(currentDashboardId, folderId));
+    await this.sdk.ok(this.sdk.update_dashboard(copiedDashboard.id!, { title: customName }));
+    return copiedDashboard.id!;
+  }
 }
 
 // ---------------------------------------------------------------------
-
 
 export async function POST(request: Request){
   console.log('________________________________________________________________________________________________________________');
@@ -280,24 +297,10 @@ export async function POST(request: Request){
 
   // saved a copy of current dashboard with custom name in the purchase order dashboard
   if (dashboardSavedStatus) {
-        
-    const customName = searchParams.get("name"); //  current dashboard copy will be saved with this customName
+    const customName = searchParams.get("name");
     if (!customName) throw new Error("Missing 'name' parameter");
-
-    // Search for existing dashboard in folder
-    const existingDashboards = await sdk.ok(sdk.search_dashboards({title: customName, folder_id: purchaseOrderFolderId})); // checking that if there exist any dashboard with customName
-    if (existingDashboards.length > 0) {
-      throw new Error(`A dashboard named "${customName}" already exists in the "purchase order" folder.`);
-    }
-
-    const copiedDashboard = await sdk.ok(sdk.copy_dashboard(currentDashboardId, purchaseOrderFolderId));
-    await sdk.ok(sdk.update_dashboard(copiedDashboard.id!, {
-      title: customName
-    }));
-
-    currentDashboardId = copiedDashboard.id!;
-    console.log(`Dashboard saved as "${customName}" in folder ${purchaseOrderFolderId}`);
-  } // dashboardSavedStatus completed
+    currentDashboardId = await dashboardService.saveDashboardCopy(currentDashboardId, purchaseOrderFolderId, customName);
+  }
 
    // if dashboardUpdatestatus == true, then update the current dashboard (update dashboard table columns-> slectedcolumns, filter columns-> selectedfiltercolumns, defaultvalue-> filtersFromRequest )
   if(dashboardUpdateStatus){
@@ -340,8 +343,6 @@ export async function POST(request: Request){
     required: filter.required,
   })) || [];
 
-  const model = "supply_chain";
-  const view = "all_pos_v1";
   // Fetch unique filter dimension
   const uniqueDimensions = [...new Set(
     defaultFilters
@@ -387,6 +388,7 @@ export async function POST(request: Request){
       return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
 
 
 // // Helper Function: Ensure Listeners for Tiles
