@@ -131,6 +131,7 @@ export class DashboardService {
     const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
     const { id, client_id, slug, ...rest } = originalQuery;
 
+    console.log('original element vis config is ',originalQuery.vis_config);
     const newQuery = await this.sdk.ok(
       this.sdk.create_query({
         ...rest,
@@ -233,6 +234,7 @@ export class DashboardService {
     );
   }
 
+  // this should be outside from the class
   async fetchingDefaultFilters() {
     const model = "supply_chain";
     const explore = "all_pos_v1";
@@ -254,9 +256,24 @@ export class DashboardService {
     await this.sdk.ok(this.sdk.update_dashboard(copiedDashboard.id!, { title: customName }));
     return copiedDashboard.id!;
   }
+
+  // validateMeasure(selectedMeasure: string) {
+  //   const allowedMeasures = [
+  //     "base_explore.po_count",
+  //     "base_explore.total_spend",
+  //     "base_explore.volume",
+  //     "base_explore.po_last_dispatched",
+  //   ];
+  //   if (!allowedMeasures.includes(selectedMeasure)) {
+  //     throw new Error(`Invalid measure: ${selectedMeasure}`);
+  //   }
+  // }
+
+
 }
 
 // ---------------------------------------------------------------------
+
 
 export async function POST(request: Request){
   console.log('________________________________________________________________________________________________________________');
@@ -286,7 +303,7 @@ export async function POST(request: Request){
   const dashboardService = new DashboardService(sdk); 
 
   const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId); // this will search Purchase order folder in my user folder. If the folder is not there, it will create a new folder
-  
+  console.log('purchaseorderfolder is ', purchaseOrderFolderId);
   const {default_columns, filterNameMap} = await  dashboardService.getDefaultColumnsAndFilterNameMap("37", "Purchase Orders"); // for now, we are taking default_columns(all columns) from the look/dashboard table. In future we will replace it with the default_columns1
   console.log('default columns from tile are ',default_columns, ' and filterNameMap is ',filterNameMap);
   const {default_columns1, measures_list} = await dashboardService.fetchingDefaultFilters(); //fetching_defaultfilters(sdk, originalDashboardId,);
@@ -382,12 +399,153 @@ export async function POST(request: Request){
   const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
   const dashboardListForUI = dashboardsInFolder.map(d => ({id: d.id!, title: d.title! }));
 
+  // testing explore to dashboard element
+  // getQueryFromExploreUrl(sdk);
+  // copyAndUpdateDashboardElement(sdk,'1lKje5XYmUVyD3wKBQn4b7', currentDashboardId,"30", 'Purchase Orders');
+
   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
   } catch (error: any) {
       console.error("Error:", error);
       return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+
+async function copyAndUpdateDashboardElement(
+  sdk: any,
+  qid: string,
+  originalDashboardId: string,
+  folderId: string,
+  elementTitle: string
+): Promise<string> {
+  try {
+    // Step 1: Copy the dashboard into the target folder
+    const copiedDashboard = await sdk.ok(
+      sdk.copy_dashboard(originalDashboardId, folderId)
+    );
+
+    const newDashboardId = copiedDashboard.id;
+    console.log('Dashboard copied with ID:', newDashboardId);
+
+    await sdk.ok(sdk.update_dashboard(newDashboardId, { title: 'new dashboard created' }));
+
+    // Step 2: Get the query from the Explore URL
+    const exploreQuery = await sdk.ok(sdk.query(qid));
+
+    // Step 3: Find the matching dashboard element by title
+    const dashboardElements = await sdk.ok(sdk.dashboard_dashboard_elements(newDashboardId));
+    const tile = dashboardElements.find((el: any) => el.title === elementTitle);
+
+    if (!tile || !tile.id || !tile.query_id) {
+      throw new Error(`Dashboard element "${elementTitle}" not found or missing query_id`);
+    }
+
+    console.log('Found dashboard element ID:', tile.id);
+
+    // Step 4: Clone and update the query used in the dashboard element
+    const oldQuery = await sdk.ok(sdk.query(tile.query_id));
+    console.log('oldQuery vis config is ',oldQuery.vis_config);
+
+    const updatedQuery = await sdk.ok(
+      sdk.create_query({
+        model: exploreQuery.model,
+        view: exploreQuery.view,
+        fields: exploreQuery.fields,
+        filters: exploreQuery.filters,
+        sorts: exploreQuery.sorts,
+        limit: exploreQuery.limit,
+        column_limit: exploreQuery.column_limit,
+        pivots: exploreQuery.pivots,
+        total: exploreQuery.total,
+        row_total: exploreQuery.row_total,
+        dynamic_fields: exploreQuery.dynamic_fields,
+        filter_expression: exploreQuery.filter_expression,
+        vis_config: oldQuery.vis_config || { type: 'table' },  // fallback
+      })
+    );
+    
+
+    console.log('New query created with slug:', updatedQuery.slug);
+    console.log('New query created with id:', updatedQuery.id);
+
+    // Step 5: Update the dashboard element with the new query
+    await sdk.ok(
+      sdk.update_dashboard_element(tile.id, {
+        query_id: updatedQuery.id,
+        title: tile.title,
+        // type: tile.type,
+        // Optional: sanitize `vis_config` to avoid unsupported keys
+        // vis_config: exploreQuery.vis_config
+      })
+    );
+
+    console.log('Dashboard element updated successfully with id ',newDashboardId);
+
+    return newDashboardId;
+  } catch (error: any) {
+    console.error('Error copying/updating dashboard:', error.message);
+    throw error;
+  }
+}
+
+async function getQueryFromExploreUrl(sdk: any) {
+  const qid = '1lKje5XYmUVyD3wKBQn4b7'; // Query slug
+  const dashboardId = '171'; 
+
+  try {
+    // Step 1: Get the original query from slug
+    const exploreQuery = await sdk.ok(sdk.query(qid));
+
+    // Step 2: Create a new query with the same config
+    const createdQuery = await sdk.ok(
+      sdk.create_query({
+        model: exploreQuery.model,
+        view: exploreQuery.view,
+        fields: exploreQuery.fields,
+        filters: exploreQuery.filters,
+        sorts: exploreQuery.sorts,
+        limit: exploreQuery.limit,
+        column_limit: exploreQuery.column_limit,
+        vis_config: {
+          type: 'table', // Minimal required field
+        },
+      })
+    );
+
+    const queryId = createdQuery.id;
+    console.log('New Query ID:', queryId);
+
+    // Step 3: Define and log the dashboard element payload
+    const visConfigToUse = exploreQuery.vis_config || { type: 'table' };
+    const dashboardElementPayload = {
+      dashboard_id: String(dashboardId),
+      type: 'vis',
+      query_id: queryId!,
+      title: 'Purchase Orders Table',
+      title_hidden: false,
+      result_maker: {
+        id: queryId,
+        vis_config: { 
+          type: 'table',
+          show_row_numbers: true,
+          table_theme: 'white'
+        }
+      }
+    };
+
+    console.log('Dashboard Element Payload:', dashboardElementPayload);
+
+    // Step 4: Create the dashboard element
+    const element = await sdk.ok(
+      sdk.create_dashboard_element(dashboardElementPayload)
+    );
+
+    console.log('Dashboard element added with ID:', element.id);
+  } catch (error) {
+    console.error('Error creating query or dashboard element:', error);
+  }
+}
+
 
 
 
