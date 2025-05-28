@@ -420,31 +420,46 @@ async function copyAndUpdateDashboardElement(
 ): Promise<string> {
   try {
     // Step 1: Copy the dashboard into the target folder
-    const copiedDashboard = await sdk.ok(
-      sdk.copy_dashboard(originalDashboardId, folderId)
+    console.log('qid ',qid ,' originaldashboardid ',originalDashboardId, ' folder id ',folderId, ' elementTitle is ',elementTitle);
+    const dashboardTitle = 'new dashboard created using explore url'
+    const existingDashboards = await sdk.ok(
+      sdk.search_dashboards({ title: dashboardTitle, folder_id: folderId })
     );
+    let newDashboardId;
+    if (existingDashboards.length === 0) {
+      console.log(`A dashboard named "${dashboardTitle}" do not exist in the folder.`);
+      const copiedDashboard = await sdk.ok(sdk.copy_dashboard(originalDashboardId, folderId));
+      await sdk.ok(sdk.update_dashboard(copiedDashboard.id, { title: dashboardTitle }));
+      newDashboardId = copiedDashboard.id;
+    }
+    else{
+      newDashboardId = existingDashboards[0].id;
+    }
 
-    const newDashboardId = copiedDashboard.id;
+    // const newDashboardId = copiedDashboard.id;
     console.log('Dashboard copied with ID:', newDashboardId);
-
-    await sdk.ok(sdk.update_dashboard(newDashboardId, { title: 'new dashboard created' }));
 
     // Step 2: Get the query from the Explore URL
     const exploreQuery = await sdk.ok(sdk.query(qid));
+    // console.log('explore query is ',exploreQuery);
 
-    // Step 3: Find the matching dashboard element by title
+    // Override elementTitle if the query is single_value
+    const visType = exploreQuery.vis_config?.type || 'table';
+    
+    let effectiveElementTitle = elementTitle;
+    if (visType === 'single_value') {
+      effectiveElementTitle = 'PO Count'; // or any logic based on single_type
+      console.log(`Overriding element title to '${effectiveElementTitle}' due to single_value visualization`);
+    }
+
     const dashboardElements = await sdk.ok(sdk.dashboard_dashboard_elements(newDashboardId));
-    const tile = dashboardElements.find((el: any) => el.title === elementTitle);
+    const tile = dashboardElements.find((el: any) => el.title === effectiveElementTitle);
 
     if (!tile || !tile.id || !tile.query_id) {
       throw new Error(`Dashboard element "${elementTitle}" not found or missing query_id`);
     }
 
-    console.log('Found dashboard element ID:', tile.id);
-
-    // Step 4: Clone and update the query used in the dashboard element
-    const oldQuery = await sdk.ok(sdk.query(tile.query_id));
-    console.log('oldQuery vis config is ',oldQuery.vis_config);
+    console.log('Found dashboard element of title ', tile.title);
 
     const updatedQuery = await sdk.ok(
       sdk.create_query({
@@ -460,22 +475,17 @@ async function copyAndUpdateDashboardElement(
         row_total: exploreQuery.row_total,
         dynamic_fields: exploreQuery.dynamic_fields,
         filter_expression: exploreQuery.filter_expression,
-        vis_config: exploreQuery.vis_config, // oldQuery.vis_config || { type: 'table' },  
+        vis_config: exploreQuery.vis_config, 
       })
     );
     
-
-    console.log('New query created with slug:', updatedQuery.slug);
     console.log('New query created with id:', updatedQuery.id);
 
     // Step 5: Update the dashboard element with the new query
     await sdk.ok(
       sdk.update_dashboard_element(tile.id, {
         query_id: updatedQuery.id,
-        title: tile.title,
-        // type: tile.type,
-        // Optional: sanitize `vis_config` to avoid unsupported keys
-        // vis_config: exploreQuery.vis_config
+        title: 'updated tile',
       })
     );
 
@@ -487,6 +497,7 @@ async function copyAndUpdateDashboardElement(
     throw error;
   }
 }
+
 
 // this function makes a dashboard element using given explore qid of dashboard element
 async function getQueryFromExploreUrl(sdk: any) {
