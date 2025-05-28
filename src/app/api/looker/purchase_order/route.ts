@@ -401,7 +401,7 @@ export async function POST(request: Request){
 
   // testing explore to dashboard element
   // getQueryFromExploreUrl(sdk);
-  // copyAndUpdateDashboardElement(sdk,'1lKje5XYmUVyD3wKBQn4b7', currentDashboardId,"30", 'Purchase Orders');
+  copyAndUpdateDashboardElement(sdk,'1lKje5XYmUVyD3wKBQn4b7', currentDashboardId,"30", 'Purchase Orders');
 
   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
   } catch (error: any) {
@@ -410,7 +410,7 @@ export async function POST(request: Request){
   }
 }
 
-
+// this function creates a copy of current dashboard and update that the dashboard element: columns, filter, vis_config using the given explore qid of dashboard element
 async function copyAndUpdateDashboardElement(
   sdk: any,
   qid: string,
@@ -488,9 +488,10 @@ async function copyAndUpdateDashboardElement(
   }
 }
 
+// this function makes a dashboard element using given explore qid of dashboard element
 async function getQueryFromExploreUrl(sdk: any) {
-  const qid = '1lKje5XYmUVyD3wKBQn4b7'; // Query slug
-  const dashboardId = '171'; 
+  const qid = '1lKje5XYmUVyD3wKBQn4b7'; // explore Query slug of dashboard element
+  const dashboardId = '171'; // empty dashboard in my folder
 
   try {
     // Step 1: Get the original query from slug
