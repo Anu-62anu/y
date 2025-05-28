@@ -257,24 +257,7 @@ export class DashboardService {
     return copiedDashboard.id!;
   }
 
-  // validateMeasure(selectedMeasure: string) {
-  //   const allowedMeasures = [
-  //     "base_explore.po_count",
-  //     "base_explore.total_spend",
-  //     "base_explore.volume",
-  //     "base_explore.po_last_dispatched",
-  //   ];
-  //   if (!allowedMeasures.includes(selectedMeasure)) {
-  //     throw new Error(`Invalid measure: ${selectedMeasure}`);
-  //   }
-  // }
-
-
-}
-
 // ---------------------------------------------------------------------
-
-
 export async function POST(request: Request){
   console.log('________________________________________________________________________________________________________________');
   try {
@@ -485,7 +468,6 @@ async function copyAndUpdateDashboardElement(
     await sdk.ok(
       sdk.update_dashboard_element(tile.id, {
         query_id: updatedQuery.id,
-        title: 'updated tile',
       })
     );
 
