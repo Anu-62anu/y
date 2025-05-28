@@ -460,7 +460,7 @@ async function copyAndUpdateDashboardElement(
         row_total: exploreQuery.row_total,
         dynamic_fields: exploreQuery.dynamic_fields,
         filter_expression: exploreQuery.filter_expression,
-        vis_config: oldQuery.vis_config || { type: 'table' },  // fallback
+        vis_config: exploreQuery.vis_config, // oldQuery.vis_config || { type: 'table' },  
       })
     );
     
