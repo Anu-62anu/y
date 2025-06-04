@@ -47,10 +47,12 @@ export default function Home() {
         </Link>
 
         {/* Placeholder Sections 4 */}
-        <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200">
-          <h2 className="text-lg font-semibold">Section 4</h2>
-          <p>Data from Looker API...</p>
-        </div>
+        <Link href="/voucher_explore">
+          <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
+            <h2 className="text-lg font-semibold">Dashboard Experiment</h2>
+            <p>Dashboard Experiment</p>
+          </div>
+        </Link>
       </div>
     </div>
   );
