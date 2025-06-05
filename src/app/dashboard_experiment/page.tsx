@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 export default function PurchaseOrderDashboard() {
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null); // For transition messages
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<{ [key: string]: string }>({});
   const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
@@ -17,11 +18,11 @@ export default function PurchaseOrderDashboard() {
   const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
   const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
-  const [editMode, setEditMode] = useState<boolean>(false); // New state for modes
+  const [editMode, setEditMode] = useState<boolean>(false);
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
-  const [defaultColumns, setDefaultColumns] = useState<string[]>([]); // This will come from backend
+  const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
 
-  // Fetch dashboard data from backend
+  // Fetch dashboard data from backend (unchanged)
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
@@ -37,16 +38,14 @@ export default function PurchaseOrderDashboard() {
         ...Object.entries(filters).reduce((acc, [key, value]) => {
           if (value.trim()) acc[key] = value;
           return acc;
-        }, {} as Record<string, string>)
+        }, {} as Record<string, string>),
       });
 
-      // Append selected columns
-      selectedColumns.forEach(col => {
+      selectedColumns.forEach((col) => {
         queryString.append("columns", col);
       });
 
-      // Append selected filter dimensions
-      selectedFilterColumns.forEach(dim => {
+      selectedFilterColumns.forEach((dim) => {
         queryString.append("filterDimensions", dim);
       });
 
@@ -54,7 +53,6 @@ export default function PurchaseOrderDashboard() {
         queryString.set("dashboard_update", "true");
       }
       if (isSave) {
-        // Optional: handle saving logic here if needed later
         return;
       }
       if (switchDashboard) {
@@ -101,7 +99,6 @@ export default function PurchaseOrderDashboard() {
           setDashboardOptions(data.dashboardList);
         }
 
-        // Set default filter columns on first load
         if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
           const initialSelected = data.filters.map((f: any) => f.dimension);
           setSelectedFilterColumns(initialSelected);
@@ -113,6 +110,7 @@ export default function PurchaseOrderDashboard() {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
+      setLoadingMessage(null); // Clear loading message after fetch
     }
   };
 
@@ -121,16 +119,10 @@ export default function PurchaseOrderDashboard() {
     fetchDashboard();
   }, []);
 
-  // // Trigger fetch when entering View Mode
-  // useEffect(() => {
-  //   if (!editMode) {
-  //     fetchDashboard(true); // Update dashboard on view mode entry
-  //   }
-  // }, [editMode]);
-
   // Trigger fetch when selectedDashboardId changes
   useEffect(() => {
     if (selectedDashboardId) {
+      setLoadingMessage("Dashboard is changing");
       fetchDashboard(false, false, true, false);
     }
   }, [selectedDashboardId]);
@@ -156,34 +148,60 @@ export default function PurchaseOrderDashboard() {
     if (isChecked) {
       setSelectedFilterColumns([...selectedFilterColumns, column]);
     } else {
-      setSelectedFilterColumns(selectedFilterColumns.filter(c => c !== column));
+      setSelectedFilterColumns(selectedFilterColumns.filter((c) => c !== column));
     }
   };
 
   // Toggle between Edit and View modes
   const toggleEditMode = async () => {
+    setLoadingMessage("Mode is changing");
     if (editMode) {
-      // Switching to View Mode → First update dashboard
-      await fetchDashboard(true); // isUpdate = true
+      await fetchDashboard(true); // Update dashboard when switching to View mode
     }
     setEditMode(!editMode);
   };
 
   return (
-    <div className="min-h-screen bg-gray-100 p-6">
+    <div className="min-h-screen bg-gray-100 p-6 relative">
+      {/* Loading Overlay */}
+      {loading && (
+        <div className="fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white p-6 rounded-lg shadow-lg">
+            <p className="text-lg font-semibold text-gray-700">
+              {loadingMessage || "Loading dashboard..."}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-blue-700">Purchase Order Dashboard</h1>
       </div>
 
-      {/* Mode Toggler - Top Left */}
-      <div className="flex justify-start mb-4">
+      {/* Mode Toggler and Dashboard Selection - Left Side */}
+      <div className="flex items-center mb-4 space-x-4">
         <button
           onClick={toggleEditMode}
-          className={`px-4 py-2 rounded-md mr-2 ${editMode ? "bg-green-500 text-white" : "bg-gray-400 text-white"}`}
+          className={`px-4 py-2 rounded-md ${
+            editMode ? "bg-green-500 text-white" : "bg-gray-400 text-white"
+          }`}
         >
           {editMode ? "View Mode" : "Edit Mode"}
         </button>
+        <select
+          id="dashboard-select"
+          className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-blue-500"
+          onChange={(e) => setSelectedDashboardId(e.target.value)}
+          value={selectedDashboardId || currentDashboardId || ""}
+        >
+          <option value="">Choose a dashboard...</option>
+          {dashboardOptions.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.title}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Main Content */}
@@ -221,7 +239,7 @@ export default function PurchaseOrderDashboard() {
                         if (e.target.checked) {
                           setSelectedColumns([...selectedColumns, column]);
                         } else {
-                          setSelectedColumns(selectedColumns.filter(c => c !== column));
+                          setSelectedColumns(selectedColumns.filter((c) => c !== column));
                         }
                       }}
                       className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
@@ -255,12 +273,20 @@ export default function PurchaseOrderDashboard() {
           <div className="flex gap-4 h-full w-full">
             {/* Left Panel (Filters) */}
             <div className="w-[30%] flex-shrink-0 overflow-y-auto pr-4 border-r border-gray-300">
-              <h2 className="text-lg font-semibold mb-4">Apply Filters</h2>
+              {/* Apply Filters Button - Moved to Top */}
+              <div className="mb-4">
+                <button
+                  onClick={() => fetchDashboard(false, false, false, true)}
+                  className="w-full bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700 focus:outline-none"
+                >
+                  Apply Filters
+                </button>
+              </div>
 
               {/* Filter Inputs */}
               {defaultFilters &&
                 defaultFilters
-                  .filter(filter => selectedFilterColumns.includes(filter.dimension))
+                  .filter((filter) => selectedFilterColumns.includes(filter.dimension))
                   .map((filter) => (
                     <div key={filter.name} className="block mb-4">
                       <label className="block mb-2">
@@ -269,9 +295,7 @@ export default function PurchaseOrderDashboard() {
                           type={filter.type === "field_filter" ? "text" : "date"}
                           placeholder={`Enter ${filter.title}`}
                           value={filters[filter.name] || ""}
-                          onChange={(e) =>
-                            handleFilterInputChange(filter.name, e.target.value)
-                          }
+                          onChange={(e) => handleFilterInputChange(filter.name, e.target.value)}
                           className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
                         />
                       </label>
@@ -279,22 +303,13 @@ export default function PurchaseOrderDashboard() {
                         {filter.values.length > 0 ? (
                           filter.values
                             .filter((value: string) =>
-                              value
-                                .toLowerCase()
-                                .includes(
-                                  filters[filter.name]?.toLowerCase() || ""
-                                )
+                              value.toLowerCase().includes(filters[filter.name]?.toLowerCase() || "")
                             )
                             .map((value: string, index: number) => (
                               <div
                                 key={index}
                                 className="cursor-pointer hover:bg-gray-100 px-2 py-1 rounded"
-                                onClick={() =>
-                                  handleFilterInputChange(
-                                    filter.name,
-                                    value.split(" (")[0]
-                                  )
-                                }
+                                onClick={() => handleFilterInputChange(filter.name, value.split(" (")[0])}
                               >
                                 {value.trim()}
                               </div>
@@ -305,16 +320,6 @@ export default function PurchaseOrderDashboard() {
                       </div>
                     </div>
                   ))}
-
-              {/* Apply Filters Button */}
-              <div className="mt-4">
-                <button
-                  onClick={() => fetchDashboard(false, false, false, true)}
-                  className="w-full bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700 focus:outline-none"
-                >
-                  Apply Filters
-                </button>
-              </div>
             </div>
 
             {/* Right Panel (Dashboard) */}
@@ -334,23 +339,6 @@ export default function PurchaseOrderDashboard() {
             </div>
           </div>
         )}
-      </div>
-
-      {/* Dashboard Selection Dropdown */}
-      <div className="fixed top-0 right-0 mt-6 mr-6 z-10">
-        <select
-          id="dashboard-select"
-          className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-          onChange={(e) => setSelectedDashboardId(e.target.value)}
-          value={selectedDashboardId || currentDashboardId || ""}
-        >
-          <option value="">Choose a dashboard...</option>
-          {dashboardOptions.map(option => (
-            <option key={option.id} value={option.id}>
-              {option.title}
-            </option>
-          ))}
-        </select>
       </div>
     </div>
   );
