@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 export default function PurchaseOrderDashboard() {
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadingMessage, setLoadingMessage] = useState<string | null>(null); // For transition messages
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<{ [key: string]: string }>({});
   const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
@@ -110,7 +110,7 @@ export default function PurchaseOrderDashboard() {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
-      setLoadingMessage(null); // Clear loading message after fetch
+      setLoadingMessage(null);
     }
   };
 
@@ -127,20 +127,39 @@ export default function PurchaseOrderDashboard() {
     }
   }, [selectedDashboardId]);
 
-  // Handle filter input changes
-  const handleFilterInputChange = (filterName: string, value: string) => {
-    setFilters((prevFilters) => {
-      const updatedFilters = { ...prevFilters, [filterName]: value };
-      const selectedValues = value
-        .split(",")
-        .map((v) => v.trim())
-        .filter((v) => v !== "");
-      setSelectedFilterValues((prevSelectedValues) => ({
-        ...prevSelectedValues,
-        [filterName]: selectedValues,
+  // Handle filter value selection (multiple values)
+  const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
+    setSelectedFilterValues((prev) => {
+      const currentValues = prev[filterName] || [];
+      let updatedValues: string[];
+      if (isChecked) {
+        updatedValues = [...currentValues, value];
+      } else {
+        updatedValues = currentValues.filter((v) => v !== value);
+      }
+      const updatedFilterValues = { ...prev, [filterName]: updatedValues };
+      setFilters((prevFilters) => ({
+        ...prevFilters,
+        [filterName]: updatedValues.join(", "),
       }));
-      return updatedFilters;
+      return updatedFilterValues;
     });
+  };
+
+  // Handle filter input changes (manual comma-separated input)
+  const handleFilterInputChange = (filterName: string, value: string) => {
+    setFilters((prevFilters) => ({
+      ...prevFilters,
+      [filterName]: value,
+    }));
+    const selectedValues = value
+      .split(",")
+      .map((v) => v.trim())
+      .filter((v) => v !== "");
+    setSelectedFilterValues((prev) => ({
+      ...prev,
+      [filterName]: selectedValues,
+    }));
   };
 
   // Toggle checkbox for filter columns
@@ -156,7 +175,7 @@ export default function PurchaseOrderDashboard() {
   const toggleEditMode = async () => {
     setLoadingMessage("Mode is changing");
     if (editMode) {
-      await fetchDashboard(true); // Update dashboard when switching to View mode
+      await fetchDashboard(true);
     }
     setEditMode(!editMode);
   };
@@ -272,59 +291,84 @@ export default function PurchaseOrderDashboard() {
           // View Mode - Two Panels
           <div className="flex gap-4 h-full w-full">
             {/* Left Panel (Filters) */}
-            <div className="w-[30%] flex-shrink-0 overflow-y-auto pr-4 border-r border-gray-300">
-              {/* Apply Filters Button - Moved to Top */}
-              <div className="mb-4">
+            <div className="w-[30%] flex-shrink-0 overflow-y-auto pr-2">
+              <h2 className="text-lg font-semibold mb-1">Apply Filters</h2>
+
+              {/* Buttons - Apply Filters and Save Default */}
+              <div className="flex space-x-2 mb-4">
                 <button
-                  onClick={() => fetchDashboard(false, false, false, true)}
-                  className="w-full bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700 focus:outline-none"
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadingMessage("Applying filters");
+                    fetchDashboard(false, false, false, false);
+                  }}
+                  className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
                 >
                   Apply Filters
                 </button>
+                <button
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadingMessage("Saving default filters");
+                    fetchDashboard(true, false, false, false);
+                  }}
+                  className="flex-1 bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none"
+                >
+                  Save Default
+                </button>
               </div>
 
-              {/* Filter Inputs */}
+              {/* Filter Inputs and Multi-select Checkboxes */}
               {defaultFilters &&
                 defaultFilters
                   .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-                  .map((filter) => (
-                    <div key={filter.name} className="block mb-4">
-                      <label className="block mb-2">
-                        <span>{filter.title}</span>
-                        <input
-                          type={filter.type === "field_filter" ? "text" : "date"}
-                          placeholder={`Enter ${filter.title}`}
-                          value={filters[filter.name] || ""}
-                          onChange={(e) => handleFilterInputChange(filter.name, e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-                        />
-                      </label>
-                      <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
-                        {filter.values.length > 0 ? (
-                          filter.values
-                            .filter((value: string) =>
-                              value.toLowerCase().includes(filters[filter.name]?.toLowerCase() || "")
-                            )
-                            .map((value: string, index: number) => (
-                              <div
-                                key={index}
-                                className="cursor-pointer hover:bg-gray-100 px-2 py-1 rounded"
-                                onClick={() => handleFilterInputChange(filter.name, value.split(" (")[0])}
-                              >
-                                {value.trim()}
-                              </div>
-                            ))
-                        ) : (
-                          <p className="text-sm text-gray-500">No values available</p>
-                        )}
+                  .map((filter) => {
+                    const selectedValues = selectedFilterValues[filter.name] || [];
+                    return (
+                      <div key={filter.name} className="block mb-4">
+                        <label className="block mb-2">
+                          <span>{filter.title}</span>
+                          <input
+                            type={filter.type === "field_filter" ? "text" : "date"}
+                            placeholder={`Search ${filter.title}`}
+                            value={filters[filter.name] || ""}
+                            onChange={(e) => handleFilterInputChange(filter.name, e.target.value)}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                          />
+                        </label>
+                        <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
+                          {filter.values.length > 0 ? (
+                            filter.values
+                              .filter((value: string) =>
+                                value.toLowerCase().includes(filters[filter.name]?.toLowerCase() || "")
+                              )
+                              .map((value: string, index: number) => {
+                                const trimmedValue = value.trim().split(" (")[0];
+                                return (
+                                  <label key={index} className="flex items-center space-x-2 mb-1">
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedValues.includes(trimmedValue)}
+                                      onChange={(e) =>
+                                        handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
+                                      }
+                                      className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                    />
+                                    <span>{value.trim()}</span>
+                                  </label>
+                                );
+                              })
+                          ) : (
+                            <p className="text-sm text-gray-500">No values available</p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
             </div>
 
             {/* Right Panel (Dashboard) */}
             <div className="w-[70%] overflow-y-auto">
-              {loading && <p>Loading dashboard...</p>}
               {error && <p style={{ color: "red" }}>{error}</p>}
               {lookerDashboardUrl && (
                 <iframe
