@@ -126,17 +126,23 @@ export class DashboardService {
 
     const dashboard = await this.sdk.ok(this.sdk.dashboard(currentDashboardId));
     const tile = dashboard.dashboard_elements.find((e: any) => e.title === "Purchase Orders");
+    // console.log('tile which to be updated, have result maker is  ', tile.result_maker);
 
     if (!tile || !tile.id || !tile.query_id) throw new Error("Tile or query not found");
 
     const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
     const { id, client_id, slug, ...rest } = originalQuery;
-
-    console.log('original element vis config is ',originalQuery.vis_config);
     const newQuery = await this.sdk.ok(
       this.sdk.create_query({
         ...rest,
         fields: selectedColumns,
+        vis_config: {
+          ...(rest.vis_config || {}),
+          type: 'table',
+          column_order: selectedColumns,
+          show_row_numbers: true,
+          table_theme: 'editable'
+        },
         client_id: `custom_client_id_${Date.now()}`,
       })
     );
@@ -371,7 +377,7 @@ export async function POST(request: Request){
   // console.log('default_columns from model explore is  ',default_columns1, ' and measure list is ',measures_list);
 
   const selectedColumns = searchParams.getAll("columns") || default_columns; // user selected some columns from default columns in ui. Only these columns should be in dashboard table
-  // console.log('selected columns are ',selectedColumns);
+  console.log('selected columns are ',selectedColumns);
 
   // saved a copy of current dashboard with custom name in the purchase order dashboard
   if (dashboardSavedStatus) {
@@ -475,8 +481,9 @@ export async function POST(request: Request){
 
 //  // // this function copy the current dashboard in my folder and update dashboard element based on explore qid
 //   await dashboardService.copyAndUpdateDashboardElement('e7RUabANkS6XbCiJgSzsnp', currentDashboardId,"30", 'Purchase Orders'); // 1lKje5XYmUVyD3wKBQn4b7 //wvDTCdTlhwItAp2LyT5N86 //FqH9rEbvbu3OVEYgiYw8AW
-      
-  return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
+   
+
+ return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
   } catch (error: any) {
       console.error("Error:", error);
       return NextResponse.json({ error: error.message }, { status: 500 });
