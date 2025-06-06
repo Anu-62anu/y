@@ -1,6 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
+
+// Icon for drag handle (you can replace this with an actual icon library like react-icons)
+const DragHandleIcon = () => (
+  <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
+);
 
 export default function PurchaseOrderDashboard() {
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
@@ -8,6 +14,7 @@ export default function PurchaseOrderDashboard() {
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<{ [key: string]: string }>({});
+  const [searchInputs, setSearchInputs] = useState<{ [key: string]: string }>({});
   const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
   const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.po_count");
   const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
@@ -21,8 +28,16 @@ export default function PurchaseOrderDashboard() {
   const [editMode, setEditMode] = useState<boolean>(false);
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
+  const [columnOrder, setColumnOrder] = useState<string[]>([]); // New state for column order
 
-  // Fetch dashboard data from backend (unchanged)
+  // Initialize columnOrder when defaultColumns changes
+  useEffect(() => {
+    if (defaultColumns.length > 0 && columnOrder.length === 0) {
+      setColumnOrder(defaultColumns);
+    }
+  }, [defaultColumns]);
+
+  // Fetch dashboard data from backend (updated to use columnOrder)
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
@@ -41,9 +56,12 @@ export default function PurchaseOrderDashboard() {
         }, {} as Record<string, string>),
       });
 
-      selectedColumns.forEach((col) => {
-        queryString.append("columns", col);
-      });
+      // Send only selected columns in the order defined by columnOrder
+      columnOrder
+        .filter((col) => selectedColumns.includes(col))
+        .forEach((col) => {
+          queryString.append("columns", col);
+        });
 
       selectedFilterColumns.forEach((dim) => {
         queryString.append("filterDimensions", dim);
@@ -92,6 +110,11 @@ export default function PurchaseOrderDashboard() {
             return acc;
           }, {});
           setFilters(initialFilters);
+          const initialSearchInputs = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setSearchInputs(initialSearchInputs);
         }
 
         setSelectedFilterValues({});
@@ -146,19 +169,11 @@ export default function PurchaseOrderDashboard() {
     });
   };
 
-  // Handle filter input changes (manual comma-separated input)
-  const handleFilterInputChange = (filterName: string, value: string) => {
-    setFilters((prevFilters) => ({
-      ...prevFilters,
-      [filterName]: value,
-    }));
-    const selectedValues = value
-      .split(",")
-      .map((v) => v.trim())
-      .filter((v) => v !== "");
-    setSelectedFilterValues((prev) => ({
+  // Handle search input changes
+  const handleSearchInputChange = (filterName: string, value: string) => {
+    setSearchInputs((prev) => ({
       ...prev,
-      [filterName]: selectedValues,
+      [filterName]: value,
     }));
   };
 
@@ -169,6 +184,17 @@ export default function PurchaseOrderDashboard() {
     } else {
       setSelectedFilterColumns(selectedFilterColumns.filter((c) => c !== column));
     }
+  };
+
+  // Handle drag-and-drop reordering of columns
+  const onDragEnd = (result: any) => {
+    if (!result.destination) return;
+
+    const reorderedColumns = Array.from(columnOrder);
+    const [removed] = reorderedColumns.splice(result.source.index, 1);
+    reorderedColumns.splice(result.destination.index, 0, removed);
+
+    setColumnOrder(reorderedColumns);
   };
 
   // Toggle between Edit and View modes
@@ -245,28 +271,54 @@ export default function PurchaseOrderDashboard() {
               </label>
             </div>
 
-            {/* Column Selection */}
+            {/* Column Selection with Drag-and-Drop */}
             <div className="mb-4">
               <h2 className="text-lg font-bold mb-2">Select Columns for Dashboard</h2>
-              <div className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
-                {defaultColumns.map((column) => (
-                  <label key={column} className="flex items-center space-x-2">
-                    <input
-                      type="checkbox"
-                      checked={selectedColumns.includes(column)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedColumns([...selectedColumns, column]);
-                        } else {
-                          setSelectedColumns(selectedColumns.filter((c) => c !== column));
-                        }
-                      }}
-                      className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
-                    />
-                    <span>{column}</span>
-                  </label>
-                ))}
-              </div>
+              <DragDropContext onDragEnd={onDragEnd}>
+                <Droppable droppableId="columns">
+                  {(provided) => (
+                    <div
+                      {...provided.droppableProps}
+                      ref={provided.innerRef}
+                      className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded"
+                    >
+                      {columnOrder.map((column, index) => (
+                        <Draggable key={column} draggableId={column} index={index}>
+                          {(provided, snapshot) => (
+                            <div
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              className={`flex items-center space-x-2 p-1 rounded ${
+                                snapshot.isDragging ? "bg-blue-100" : "bg-gray-50"
+                              } hover:bg-gray-100`}
+                            >
+                              <div {...provided.dragHandleProps} className="flex items-center">
+                                <DragHandleIcon />
+                              </div>
+                              <label className="flex items-center space-x-2 w-full">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedColumns.includes(column)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedColumns([...selectedColumns, column]);
+                                    } else {
+                                      setSelectedColumns(selectedColumns.filter((c) => c !== column));
+                                    }
+                                  }}
+                                  className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                />
+                                <span>{column}</span>
+                              </label>
+                            </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {provided.placeholder}
+                    </div>
+                  )}
+                </Droppable>
+              </DragDropContext>
             </div>
 
             {/* Filter Column Selection */}
@@ -300,7 +352,7 @@ export default function PurchaseOrderDashboard() {
                   onClick={() => {
                     setLoading(true);
                     setLoadingMessage("Applying filters");
-                    fetchDashboard(false, false, false, false);
+                    fetchDashboard(false, false, false, true);
                   }}
                   className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
                 >
@@ -328,19 +380,41 @@ export default function PurchaseOrderDashboard() {
                       <div key={filter.name} className="block mb-4">
                         <label className="block mb-2">
                           <span>{filter.title}</span>
-                          <input
-                            type={filter.type === "field_filter" ? "text" : "date"}
-                            placeholder={`Search ${filter.title}`}
-                            value={filters[filter.name] || ""}
-                            onChange={(e) => handleFilterInputChange(filter.name, e.target.value)}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-                          />
+                          <div className="flex items-center space-x-2">
+                            <input
+                              type={filter.type === "field_filter" ? "text" : "date"}
+                              placeholder={`Search ${filter.title}`}
+                              value={searchInputs[filter.name] || ""}
+                              onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
+                              className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                            />
+                            {selectedValues.length > 0 && (
+                              <button
+                                onClick={() => {
+                                  setSelectedFilterValues((prev) => ({
+                                    ...prev,
+                                    [filter.name]: [],
+                                  }));
+                                  setFilters((prevFilters) => ({
+                                    ...prevFilters,
+                                    [filter.name]: "",
+                                  }));
+                                }}
+                                className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
                         </label>
+                        <div className="mt-2 text-sm text-gray-600">
+                          Selected: {filters[filter.name] || "None"}
+                        </div>
                         <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
                           {filter.values.length > 0 ? (
                             filter.values
                               .filter((value: string) =>
-                                value.toLowerCase().includes(filters[filter.name]?.toLowerCase() || "")
+                                value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
                               )
                               .map((value: string, index: number) => {
                                 const trimmedValue = value.trim().split(" (")[0];
