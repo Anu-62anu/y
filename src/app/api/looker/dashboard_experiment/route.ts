@@ -132,6 +132,16 @@ export class DashboardService {
 
     const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
     const { id, client_id, slug, ...rest } = originalQuery;
+
+    // console.log('original element vis config is ',originalQuery.vis_config);
+    // const newQuery = await this.sdk.ok(
+    //   this.sdk.create_query({
+    //     ...rest,
+    //     fields: selectedColumns,
+    //     client_id: `custom_client_id_${Date.now()}`,
+    //   })
+    // );
+
     const newQuery = await this.sdk.ok(
       this.sdk.create_query({
         ...rest,
@@ -483,7 +493,32 @@ export async function POST(request: Request){
 //   await dashboardService.copyAndUpdateDashboardElement('e7RUabANkS6XbCiJgSzsnp', currentDashboardId,"30", 'Purchase Orders'); // 1lKje5XYmUVyD3wKBQn4b7 //wvDTCdTlhwItAp2LyT5N86 //FqH9rEbvbu3OVEYgiYw8AW
    
 
- return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
+if (originalDashboardId) {
+  const originaldashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
+
+  if (originaldashboard) {
+    const tile = originaldashboard.dashboard_elements?.find(
+      (el: any) => el.title === "Purchase Orders" // Replace with actual title
+    );
+
+    if (tile && tile.query_id) {
+      const originalQuery = await sdk.ok(sdk.query(tile.query_id));
+      const listens = tile.result_maker?.filterables?.[0]?.listen || [];
+      // console.log('original tile is ', tile);
+      // console.log('original tile result maker is ',tile.result_maker);
+      // console.log('orignal query visconfig if ',originalQuery.vis_config);
+
+      // Do something with originalQuery and listens
+    } else {
+      console.error("Tile not found or missing query_id");
+    }
+  } else {
+    console.error("Dashboard not found");
+  }
+}
+
+
+  return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
   } catch (error: any) {
       console.error("Error:", error);
       return NextResponse.json({ error: error.message }, { status: 500 });
