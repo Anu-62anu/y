@@ -37,7 +37,7 @@ export default function PurchaseOrderDashboard() {
     }
   }, [defaultColumns]);
 
-  // Fetch dashboard data from backend (updated to use columnOrder)
+  // Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
@@ -56,7 +56,6 @@ export default function PurchaseOrderDashboard() {
         }, {} as Record<string, string>),
       });
 
-      // Send only selected columns in the order defined by columnOrder
       columnOrder
         .filter((col) => selectedColumns.includes(col))
         .forEach((col) => {
@@ -102,9 +101,7 @@ export default function PurchaseOrderDashboard() {
 
         if (switchDashboard) {
           setSelectedDashboardId(null);
-        }
-
-        if (!currentDashboardId || isUpdate || isSave || switchDashboard) {
+          // Reset filters and selected values only when switching dashboards
           const initialFilters = data.filters.reduce((acc: any, f: any) => {
             acc[f.name] = "";
             return acc;
@@ -115,9 +112,9 @@ export default function PurchaseOrderDashboard() {
             return acc;
           }, {});
           setSearchInputs(initialSearchInputs);
+          setSelectedFilterValues({}); // Reset only on dashboard switch
         }
 
-        setSelectedFilterValues({});
         if (data.dashboardList && Array.isArray(data.dashboardList)) {
           setDashboardOptions(data.dashboardList);
         }
