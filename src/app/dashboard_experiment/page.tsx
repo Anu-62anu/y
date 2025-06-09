@@ -80,7 +80,7 @@ export default function PurchaseOrderDashboard() {
         queryString.set("save_work_status", "true");
       }
 
-      const response = await fetch(`/api/looker/voucher_explore?${queryString.toString()}`, {
+      const response = await fetch(`/api/looker/dashboard_experiment?${queryString.toString()}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
