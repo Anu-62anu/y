@@ -367,7 +367,7 @@ export async function POST(request: Request){
   console.log('purchaseorderfolder is ', purchaseOrderFolderId);
   const {default_columns, filterNameMap} = await  dashboardService.getDefaultColumnsAndFilterNameMap("37", "Purchase Orders"); // for now, we are taking default_columns(all columns) from the look/dashboard table. In future we will replace it with the default_columns1
   // console.log('default columns from tile are ',default_columns, ' and filterNameMap is ',filterNameMap);
-  const {default_columns1, measures_list} = await dashboardService.fetchingDefaultFilters(); //fetching_defaultfilters(sdk, originalDashboardId,);
+  // const {default_columns1, measures_list} = await dashboardService.fetchingDefaultFilters(); //fetching_defaultfilters(sdk, originalDashboardId,);
   // console.log('default_columns from model explore is  ',default_columns1, ' and measure list is ',measures_list);
 
   const selectedColumns = searchParams.getAll("columns") || default_columns; // user selected some columns from default columns in ui. Only these columns should be in dashboard table
