@@ -133,15 +133,6 @@ export class DashboardService {
     const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
     const { id, client_id, slug, ...rest } = originalQuery;
 
-    // console.log('original element vis config is ',originalQuery.vis_config);
-    // const newQuery = await this.sdk.ok(
-    //   this.sdk.create_query({
-    //     ...rest,
-    //     fields: selectedColumns,
-    //     client_id: `custom_client_id_${Date.now()}`,
-    //   })
-    // );
-
     const newQuery = await this.sdk.ok(
       this.sdk.create_query({
         ...rest,
@@ -415,16 +406,6 @@ export async function POST(request: Request){
     console.log('after switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
   }
 
-//   if (switchDashboardStatus) {
-//     if (selectedDashboardId && selectedDashboardId !== 'null') {
-//       console.log('before switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ', selectedDashboardId);
-//       currentDashboardId = selectedDashboardId;
-//       console.log('after switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ', selectedDashboardId);
-//     } else {
-//       console.warn("Invalid selectedDashboardId. Skipping switch.");
-//     }
-//   }
-
   const allowedMeasures = [
     "base_explore.po_count",
     "base_explore.total_spend",
@@ -504,9 +485,7 @@ if (originalDashboardId) {
     if (tile && tile.query_id) {
       const originalQuery = await sdk.ok(sdk.query(tile.query_id));
       const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-      // console.log('original tile is ', tile);
-      // console.log('original tile result maker is ',tile.result_maker);
-      // console.log('orignal query visconfig if ',originalQuery.vis_config);
+
 
       // Do something with originalQuery and listens
     } else {
