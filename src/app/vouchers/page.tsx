@@ -1,328 +1,500 @@
 "use client";
-import { useState, useEffect } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 
-// Define types for type safety
-type TopValue = {
-    value: string; // All values are normalized to strings
-    count: number;
-};
-type ColumnStatistics = {
-    allValues: TopValue[]; // Contains all unique values for a column
-};
+// Icon for drag handle (you can replace this with an actual icon library like react-icons)
+const DragHandleIcon = () => (
+  <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
+);
 
-export default function VoucherPage() {
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [response, setResponse] = useState<any>(null);
-    const [iframeKey, setIframeKey] = useState<number>(0);
-    const [lookColumns, setLookColumns] = useState<string[]>([]);
-    const [statsColumns, setStatsColumns] = useState<string[]>([]);
-    const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
-    const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
-    const [selectedMeasure, setSelectedMeasure] = useState<string>('base_explore.count'); // Default measure
-    const [crossFilterEnabled, setCrossFilterEnabled] = useState(true); // default ON
-    const [isLookExpanded, setIsLookExpanded] = useState(false);
-    const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+export default function PurchaseOrderDashboard() {
+  const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<{ [key: string]: string }>({});
+  const [searchInputs, setSearchInputs] = useState<{ [key: string]: string }>({});
+  const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
+  const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.count");
+  const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
+  const [currentDashboardId, setCurrentDashboardId] = useState<string | null>(null);
+  const [isColumnSelectionExpanded, setIsColumnSelectionExpanded] = useState(false);
+  const [isFilterColumnSelectionExpanded, setIsFilterColumnSelectionExpanded] = useState(false);
+  const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
+  const [defaultFilterColumns, setDefaultFilterColumns] = useState<string[]>([]);
+  const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
+  const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState<boolean>(false);
+  const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
+  const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
+  const [columnOrder, setColumnOrder] = useState<string[]>([]);
 
-    // State for dynamically loaded columns
-    const [dynamicColumns, setDynamicColumns] = useState<string[]>([]);
+  // Initialize columnOrder when defaultColumns changes
+  useEffect(() => {
+    if (defaultColumns.length > 0 && columnOrder.length === 0) {
+      // Deduplicate defaultColumns using a Set
+      const uniqueColumns = [...new Set(defaultColumns)];
+      setColumnOrder(uniqueColumns);
+    }
+  }, [defaultColumns]);
 
-    // Fetch dynamic columns when the component mounts
-    useEffect(() => {
-        const fetchDynamicColumns = async () => {
-            try {
-                const res = await fetch("/api/looker/vouchers", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ qid: "9mf3zc2rsJ52wDazEfGnDB", title: "Dummy Title",measure: "base_explore.count", }), // Use dummy data to fetch original fields
-                });
-                const result = await res.json();
-                if (res.ok) {
-                    setDynamicColumns(result.originalFields || []); // Populate dynamicColumns with original fields
-                } else {
-                    throw new Error(result.error || "Failed to fetch dynamic columns");
-                }
-            } catch (error) {
-                console.error("Error fetching dynamic columns:", error);
-                setError(error instanceof Error ? error.message : "Unknown error");
-            }
-        };
+  // Fetch dashboard data from backend
+  const fetchDashboard = async (
+    isUpdate: boolean = false,
+    isSave: boolean = false,
+    switchDashboard: boolean = false,
+    saveWorkStatus: boolean = false
+  ) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const queryString = new URLSearchParams({
+        measure: selectedMeasure,
+        ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
+        ...Object.entries(filters).reduce((acc, [key, value]) => {
+          if (value.trim()) acc[key] = value;
+          return acc;
+        }, {} as Record<string, string>),
+      });
 
-        fetchDynamicColumns();
-    }, []);
+      columnOrder
+        .filter((col) => selectedColumns.includes(col))
+        .forEach((col) => {
+          queryString.append("columns", col);
+        });
 
-    const toggleLookColumn = (column: string) => {
-        if (lookColumns.includes(column)) {
-            setLookColumns(lookColumns.filter((col) => col !== column));
-        } else {
-            setLookColumns([...lookColumns, column]);
+      selectedFilterColumns.forEach((dim) => {
+        queryString.append("filterDimensions", dim);
+      });
+
+      if (isUpdate) {
+        queryString.set("dashboard_update", "true");
+      }
+      if (isSave) {
+        return;
+      }
+      if (switchDashboard) {
+        queryString.set("switch_dashboard", "true");
+        queryString.set("selected_dashboard_id", selectedDashboardId!);
+      }
+      if (saveWorkStatus) {
+        queryString.set("save_work_status", "true");
+      }
+
+      const response = await fetch(`/api/looker/vouchers?${queryString.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setLookerDashboardUrl(data.embedUrl);
+        setDefaultFilters(data.filters || []);
+        if (data.dashboardId) {
+          setCurrentDashboardId(data.dashboardId);
         }
-    };
 
-    const toggleStatsColumn = (column: string) => {
-        if (statsColumns.includes(column)) {
-            setStatsColumns(statsColumns.filter((col) => col !== column));
-        } else {
-            setStatsColumns([...statsColumns, column]);
+        if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
+          setDefaultColumns(data.default_columns);
+          setSelectedColumns(data.default_columns);
         }
-    };
 
-    const toggleFilterValue = (columnName: string, value: string) => {
-        const currentValues = selectedFilterValues[columnName] || [];
-        if (currentValues.includes(value)) {
-            setSelectedFilterValues({
-                ...selectedFilterValues,
-                [columnName]: currentValues.filter((v) => v !== value),
-            });
-        } else {
-            setSelectedFilterValues({
-                ...selectedFilterValues,
-                [columnName]: [...currentValues, value],
-            });
+        if (switchDashboard) {
+          setSelectedDashboardId(null);
+          // Reset filters and selected values only when switching dashboards
+          const initialFilters = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setFilters(initialFilters);
+          const initialSearchInputs = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setSearchInputs(initialSearchInputs);
+          setSelectedFilterValues({}); // Reset only on dashboard switch
         }
-    };
 
-    const fetchData = async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const filters: Record<string, string> = {};
-            Object.entries(selectedFilterValues).forEach(([columnName, selectedValues]) => {
-                if (selectedValues.length > 0) {
-                    filters[columnName] = selectedValues.map(String).join(",");
-                }
-            });
-
-            const requestBody = {
-                qid: "qTkBug54wtv5Wqpfa5ihHu",
-                title: "My New Look2",
-                fields: lookColumns,
-                statsFields: statsColumns,
-                filters: filters,
-                measure: selectedMeasure, // Send the selected measure to the backend
-                crossFilterEnabled: crossFilterEnabled,
-            };
-
-            console.log("API Request Payload:", requestBody);
-            const res = await fetch("/api/looker/vouchers", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(requestBody),
-            });
-
-            console.log("API Response Status:", res.status);
-            const result = await res.json();
-            if (!res.ok) {
-                throw new Error(result.error || "Failed to create/update Look");
-            }
-
-            setResponse(result);
-            setIframeKey((prevKey) => prevKey + 1);
-        } catch (error) {
-            console.error("Error Details:", error);
-            setError(error instanceof Error ? error.message : "Unknown error");
-        } finally {
-            setLoading(false);
+        if (data.dashboardList && Array.isArray(data.dashboardList)) {
+          setDashboardOptions(data.dashboardList);
         }
-    };
 
-    return (
-        <div className="grid grid-cols-12 gap-4 h-screen" style={{ width: '100%', minWidth: '100%' }}>
-            {/* Left Side: Controls */}
-            <div
-                className="col-span-3 p-4 bg-gray-200 overflow-y-auto"
-                style={{ maxHeight: "calc(100vh - 64px)" }}
+        if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
+          const initialSelected = data.filters.map((f: any) => f.dimension);
+          setSelectedFilterColumns(initialSelected);
+        }
+      } else {
+        throw new Error(data.error || "Failed to load dashboard.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+      setLoadingMessage(null);
+    }
+  };
+
+  // Initial fetch of the dashboard URL and default filters
+  useEffect(() => {
+    fetchDashboard();
+  }, []);
+
+  // Trigger fetch when selectedDashboardId changes
+  useEffect(() => {
+    if (selectedDashboardId) {
+      setLoadingMessage("Dashboard is changing");
+      fetchDashboard(false, false, true, false);
+    }
+  }, [selectedDashboardId]);
+
+  // Handle filter value selection (multiple values)
+  const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
+    setSelectedFilterValues((prev) => {
+      const currentValues = prev[filterName] || [];
+      let updatedValues: string[];
+      if (isChecked) {
+        updatedValues = [...currentValues, value];
+      } else {
+        updatedValues = currentValues.filter((v) => v !== value);
+      }
+      const updatedFilterValues = { ...prev, [filterName]: updatedValues };
+      setFilters((prevFilters) => ({
+        ...prevFilters,
+        [filterName]: updatedValues.join(", "),
+      }));
+      return updatedFilterValues;
+    });
+  };
+
+  // Handle search input changes
+  const handleSearchInputChange = (filterName: string, value: string) => {
+    setSearchInputs((prev) => ({
+      ...prev,
+      [filterName]: value,
+    }));
+  };
+
+  // Toggle checkbox for filter columns
+  const toggleFilterColumn = (column: string, isChecked: boolean) => {
+    if (isChecked) {
+      setSelectedFilterColumns([...selectedFilterColumns, column]);
+    } else {
+      setSelectedFilterColumns(selectedFilterColumns.filter((c) => c !== column));
+    }
+  };
+
+  // Handle drag-and-drop reordering of columns
+  const onDragEnd = (result: any) => {
+    if (!result.destination) return;
+
+    const reorderedColumns = Array.from(columnOrder);
+    const [removed] = reorderedColumns.splice(result.source.index, 1);
+    reorderedColumns.splice(result.destination.index, 0, removed);
+
+    setColumnOrder(reorderedColumns);
+  };
+
+  // Toggle between Edit and View modes
+  const toggleEditMode = async () => {
+    setLoadingMessage("Mode is changing");
+    // Don't fetch when switching to view mode
+    // if (editMode) {
+    //   await fetchDashboard(true);
+    // }
+    setEditMode(!editMode);
+    setLoadingMessage(null);
+  };
+
+  // Compute filter summary for the left panel
+  const filterSummary = defaultFilters
+    .filter((filter) => selectedFilterColumns.includes(filter.dimension) && filters[filter.name])
+    .map((filter) => ({
+      title: filter.title,
+      value: filters[filter.name] || "None",
+    }));
+
+  return (
+    <div className="min-h-screen bg-gray-100 p-6">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-blue-700">Northwell Sentral</h1>
+        <div className="flex items-center space-x-4">
+          {editMode && (
+            <button
+            onClick={() => {
+                setLoading(true);
+                setLoadingMessage("Applying changes...");
+                // Call fetchDashboard with isUpdate=true, but the function will set dashboard_update=false
+                fetchDashboard(true, false, false, false);
+            }}
+            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
             >
-                {/* Summary Section */}
-                <div className="mb-4">
-                    <h2 className="text-lg font-bold mb-2">Summary</h2>
-                    <p className="text-sm">
-                        Filter values selected:
-                        {Object.keys(selectedFilterValues).length > 0 ? (
-                            Object.entries(selectedFilterValues).map(([column, values]) => (
-                                <span key={column}>
-                                    {" "}
-                                    {values.length > 0 && `${values.join(", ")} for ${column}`}
-                                </span>
-                            ))
-                        ) : (
-                            <span> None</span>
-                        )}
-                    </p>
-                </div>
-
-                {/* Controls */}
-                <h2 className="text-lg font-bold mb-4">Controls</h2>
-                {error && <p style={{ color: "red" }}>{error}</p>}
-                <button
-                    className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700 mb-4"
-                    onClick={fetchData}
-                    disabled={loading}
-                >
-                    {loading ? "Updating..." : "Create/Update Look"}
-                </button>
-                <div className="flex items-center gap-2 mb-4">
-                    <input
-                        type="checkbox"
-                        checked={crossFilterEnabled}
-                        onChange={() => setCrossFilterEnabled(!crossFilterEnabled)}
-                    />
-                    <label className="font-semibold">Cross Filter Enable</label>
-                </div>
-
-                {/* Measure Selection Radio Buttons */}
-                <h3 className="text-lg font-semibold mb-2 mt-4">Select Measure:</h3>
-                {[
-                    'base_explore.count',
-                    'base_explore.total_amount',
-                    'base_explore.total_quantity',
-                    'base_explore.total_voucher_line_amount_exclude_freight'
-                ].map((measure) => (
-                    <label key={measure} className="flex items-center gap-2">
-                        <input
-                            type="radio"
-                            name="measure"
-                            value={measure}
-                            checked={selectedMeasure === measure}
-                            onChange={() => setSelectedMeasure(measure)}
-                        />
-                        {measure}
-                    </label>
-                ))}
-
-                {/* Column Selection for Look */}
-                <div className="mb-4">
-                    <button
-                        className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
-                        onClick={() => setIsLookExpanded(!isLookExpanded)}
-                    >
-                        {isLookExpanded ? "Collapse Look Columns" : "Expand Look Columns"}
-                    </button>
-                    {isLookExpanded && (
-                        <div>
-                            <h3 className="text-lg font-semibold mt-2">Select Columns for Look:</h3>
-                            {dynamicColumns.map((column) => (
-                                <label key={column} className="flex items-center gap-2">
-                                    <input
-                                        type="checkbox"
-                                        checked={lookColumns.includes(column)}
-                                        onChange={() => toggleLookColumn(column)}
-                                    />
-                                    {column}
-                                </label>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                {/* Column Selection for Filters */}
-                <div className="mb-4">
-                    <button
-                        className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
-                        onClick={() => setIsFiltersExpanded(!isFiltersExpanded)}
-                    >
-                        {isFiltersExpanded ? "Collapse Filter Columns" : "Expand Filter Columns"}
-                    </button>
-                    {isFiltersExpanded && (
-                        <div>
-                            <h3 className="text-lg font-semibold mt-2">Select Columns for Filters:</h3>
-                            {dynamicColumns.map((column) => (
-                                <label key={column} className="flex items-center gap-2">
-                                    <input
-                                        type="checkbox"
-                                        checked={statsColumns.includes(column)}
-                                        onChange={() => toggleStatsColumn(column)}
-                                    />
-                                    {column}
-                                </label>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                {/* Display All Values for Filters Columns */}
-                {response?.columnStatistics && Object.keys(response.columnStatistics).length > 0 && (
-                    <div>
-                        <h3 className="text-lg font-semibold mt-4">All Values (Scroll to Select):</h3>
-                        {Object.entries(response.columnStatistics).map(([column, data]) => (
-                            <div key={column} className="mb-4">
-                                <p><strong>{column}:</strong></p>
-                                <div
-                                    style={{
-                                        height: "120px",
-                                        overflowY: "auto",
-                                        border: "1px solid #ccc",
-                                        padding: "8px",
-                                        borderRadius: "4px",
-                                    }}
-                                >
-                                    <input
-                                        type="text"
-                                        placeholder="Search..."
-                                        value={searchQueries[column] || ""}
-                                        onChange={(e) => {
-                                            const newQueries = { ...searchQueries };
-                                            newQueries[column] = e.target.value;
-                                            setSearchQueries(newQueries);
-                                        }}
-                                        className="w-full p-2 mb-2 border border-gray-300 rounded"
-                                    />
-                                    <ul className="space-y-1">
-                                        {(data as ColumnStatistics).allValues
-                                            ?.filter(({ value }) =>
-                                                !searchQueries[column] ||
-                                                value.toLowerCase().includes(
-                                                    (searchQueries[column] || "").toLowerCase()
-                                                )
-                                            )
-                                            .map(({ value, count }, index) => (
-                                                <li
-                                                    key={index}
-                                                    className="text-sm"
-                                                    style={{ lineHeight: '24px' }}
-                                                >
-                                                    <label className="flex items-center gap-2">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={selectedFilterValues[column]?.includes(value) || false}
-                                                            onChange={() => toggleFilterValue(column, value)}
-                                                        />
-                                                        <span className="truncate">{value}</span>
-                                                        <span>({count})</span>
-                                                    </label>
-                                                </li>
-                                            ))}
-                                    </ul>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            {/* Right Side: Embedded Look */}
-            <div className="col-span-9 p-4">
-                {response && (
-                    <div>
-                        <p>{response.message}</p>
-                        <p>ID: {response.lookId}</p>
-                        {/* Embed the Look in an iframe with horizontal scrolling */}
-                        <div
-                            className="overflow-x-auto"
-                            style={{ maxHeight: "calc(100vh - 160px)" }}
-                        >
-                            <iframe
-                                key={iframeKey}
-                                src={response.embedUrl}
-                                width="100%"
-                                height="600px"
-                                title="Looker Table"
-                                className="border border-gray-300 w-full"
-                            ></iframe>
-                        </div>
-                    </div>
-                )}
-            </div>
+            Save
+            </button>
+        )}
+        <button
+            onClick={toggleEditMode}
+            className={`px-4 py-2 rounded-md ${
+            editMode ? "bg-green-500 text-white" : "bg-gray-400 text-white"
+            }`}
+        >
+            {editMode ? "View Mode" : "Edit Mode"}
+        </button>
+          <select
+            id="dashboard-select"
+            className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-blue-500"
+            onChange={(e) => setSelectedDashboardId(e.target.value)}
+            value={selectedDashboardId || currentDashboardId || ""}
+          >
+            <option value="">Choose a dashboard...</option>
+            {dashboardOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.title}
+              </option>
+            ))}
+          </select>
+          <Link href="/" className="text-blue-500 hover:underline">
+            Back to Home
+          </Link>
         </div>
-    );
+      </div>
+
+      {/* Main Content */}
+      <div className="bg-white shadow-md rounded-lg border border-gray-200 p-4 overflow-hidden h-[calc(100vh-120px)]">
+        {/* Loading Overlay */}
+        {loading && (
+          <div className="fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white p-6 rounded-lg shadow-lg">
+              <p className="text-lg font-semibold text-gray-700">
+                {loadingMessage || "Loading dashboard..."}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {editMode ? (
+          // Edit Mode - Full Width Panel
+          <div className="w-full">
+            {/* Measure Selector */}
+            <div className="mb-4">
+              <label className="block mb-2">
+                <span>Select Measure:</span>
+                <select
+                  value={selectedMeasure}
+                  onChange={(e) => setSelectedMeasure(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                >
+                  <option value="base_explore.count">Count</option>
+                  <option value="base_explore.total_amount">Total Amount</option>
+                  <option value="base_explore.total_quantity">Total_Quantity</option>
+                  <option value="base_explore.total_voucher_line_amount_exclude_freight">Total Voucher Line Amount Exclude Freight</option>
+                </select>
+              </label>
+            </div>
+
+            {/* Column Selection with Drag-and-Drop */}
+            <div className="mb-4">
+              <h2 className="text-lg font-bold mb-2">Select Columns for Dashboard</h2>
+              <DragDropContext onDragEnd={onDragEnd}>
+                <Droppable droppableId="columns">
+                  {(provided) => (
+                    <div
+                      {...provided.droppableProps}
+                      ref={provided.innerRef}
+                      className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded"
+                    >
+                      {columnOrder.map((column, index) => (
+                        <Draggable key={column} draggableId={column} index={index}>
+                          {(provided, snapshot) => (
+                            <div
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              className={`flex items-center space-x-2 p-1 rounded ${
+                                snapshot.isDragging ? "bg-blue-100" : "bg-gray-50"
+                              } hover:bg-gray-100`}
+                            >
+                              <div {...provided.dragHandleProps} className="flex items-center">
+                                <DragHandleIcon />
+                              </div>
+                              <label className="flex items-center space-x-2 w-full">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedColumns.includes(column)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedColumns([...selectedColumns, column]);
+                                    } else {
+                                      setSelectedColumns(selectedColumns.filter((c) => c !== column));
+                                    }
+                                  }}
+                                  className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                />
+                                <span>{column}</span>
+                              </label>
+                            </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {provided.placeholder}
+                    </div>
+                  )}
+                </Droppable>
+              </DragDropContext>
+            </div>
+
+            {/* Filter Column Selection */}
+            <div className="mb-4">
+              <h2 className="text-lg font-bold mb-2">Select Columns for Filters</h2>
+              <div className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
+                {defaultColumns.map((column) => (
+                  <label key={column} className="flex items-center space-x-2">
+                    <input
+                      type="checkbox"
+                      checked={selectedFilterColumns.includes(column)}
+                      onChange={(e) => toggleFilterColumn(column, e.target.checked)}
+                      className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                    />
+                    <span>{column}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          // View Mode - Two Panels
+          <div className="flex gap-4 h-full w-full">
+            {/* Left Panel (Filters) */}
+            <div className="w-[30%] flex-shrink-0 overflow-y-auto pr-2">
+              {/* Filter Summary */}
+              <div className="mb-4">
+                <h3 className="text-md font-semibold mb-2">Applied Filters Summary</h3>
+                {filterSummary.length > 0 ? (
+                  <ul className="text-sm text-gray-600 space-y-1">
+                    {filterSummary.map((item, index) => (
+                      <li key={index}>
+                        <span className="font-medium">{item.title}:</span> {item.value}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-gray-500">No filters applied.</p>
+                )}
+              </div>
+
+              {/* Buttons - Apply Filters and Save Default */}
+              <div className="flex space-x-2 mb-4">
+                <button
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadingMessage("Applying filters");
+                    fetchDashboard(false, false, false, true);
+                  }}
+                  className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
+                >
+                  Apply Filters
+                </button>
+                <button
+                  onClick={() => {
+                    setLoading(true);
+                    setLoadingMessage("Saving default filters");
+                    fetchDashboard(true, false, false, false);
+                  }}
+                  className="flex-1 bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none"
+                >
+                  Save Default
+                </button>
+              </div>
+
+              {/* Filter Inputs and Multi-select Checkboxes */}
+              {defaultFilters &&
+                defaultFilters
+                  .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+                  .map((filter) => {
+                    const selectedValues = selectedFilterValues[filter.name] || [];
+                    return (
+                      <div key={filter.name} className="block mb-4">
+                        <label className="block mb-2">
+                          <span>{filter.title}</span>
+                          <div className="flex items-center space-x-2">
+                            <input
+                              type={filter.type === "field_filter" ? "text" : "date"}
+                              placeholder={`Search ${filter.title}`}
+                              value={searchInputs[filter.name] || ""}
+                              onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
+                              className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                            />
+                            {selectedValues.length > 0 && (
+                              <button
+                                onClick={() => {
+                                  setSelectedFilterValues((prev) => ({
+                                    ...prev,
+                                    [filter.name]: [],
+                                  }));
+                                  setFilters((prevFilters) => ({
+                                    ...prevFilters,
+                                    [filter.name]: "",
+                                  }));
+                                }}
+                                className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </label>
+                        <div className="mt-2 text-sm text-gray-600">
+                          Selected: {filters[filter.name] || "None"}
+                        </div>
+                        <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
+                          {filter.values.length > 0 ? (
+                            filter.values
+                              .filter((value: string) =>
+                                value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
+                              )
+                              .map((value: string, index: number) => {
+                                const trimmedValue = value.trim().split(" (")[0];
+                                return (
+                                  <label key={index} className="flex items-center space-x-2 mb-1">
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedValues.includes(trimmedValue)}
+                                      onChange={(e) =>
+                                        handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
+                                      }
+                                      className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                    />
+                                    <span>{value.trim()}</span>
+                                  </label>
+                                );
+                              })
+                          ) : (
+                            <p className="text-sm text-gray-500">No values available</p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+            </div>
+
+            {/* Right Panel (Dashboard) */}
+            <div className="w-[70%] overflow-y-auto">
+              {error && <p style={{ color: "red" }}>{error}</p>}
+              {lookerDashboardUrl && (
+                <iframe
+                  src={lookerDashboardUrl}
+                  title="Looker Dashboard"
+                  width="100%"
+                  height="800px"
+                  frameBorder="0"
+                  allowFullScreen
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
