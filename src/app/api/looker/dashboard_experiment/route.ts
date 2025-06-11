@@ -4,41 +4,52 @@ import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import dynamic from 'next/dynamic';
 import { NextResponse } from 'next/server';
 import { listenerCount } from 'process';
+import OpenAI from 'openai';
 
-// Custom Configuration for Looker SDK
-class CustomConfigReader extends NodeSettings {
-    constructor(settings: IApiSettings) {
-        super('', settings);
-    }
+// Initialize OpenAI
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+})
 
-    readConfig(): IApiSection {
-        return {
-            client_id: 'CRW4K2tTnY5NKNxQc9Cb', 
-            client_secret: 'G4k5hjMggDT6TdC3V5W66xSj', 
-        };
+// Looker SDK Config
+class EnvConfig extends NodeSettings {
+  constructor(settings: IApiSettings) {
+    super('', settings)
+  }
+
+  readConfig(): IApiSection {
+    return {
+      client_id: process.env.LOOKERSDK_CLIENT_ID!,
+      client_secret: process.env.LOOKERSDK_CLIENT_SECRET!,
     }
+  }
 }
 
-// Initialize Looker SDK
 const sdk = LookerNodeSDK.init40(
-    new CustomConfigReader({
-        base_url: 'https://lookerdev.northwell.edu', 
-        verify_ssl: false, // Optional: Disable SSL verification if needed
-        timeout: 60,
-    } as IApiSettings)
-);
+  new EnvConfig({
+    base_url: process.env.LOOKERSDK_BASE_URL!,
+    verify_ssl: process.env.LOOKERSDK_VERIFY_SSL === 'true',
+    timeout: Number(process.env.LOOKERSDK_TIMEOUT) || 60,
+  } as IApiSettings)
+)
 
-// Authenticate before making API calls
 async function authenticate() {
-    try {
-        const session = await sdk.authSession.login();
+  try {
+    const session = await sdk.authSession.login()
+    console.log('Looker SDK authenticated successfully!')
+  } catch (error) {
+    console.error('Looker Authentication Failed:', error)
+    throw error
+  }
+}
 
-        console.log("Looker SDK authenticated successfully!");
-    } catch (error) {
-        console.error("Looker Authentication Failed:", error);
-        throw error; // Stop execution if authentication fails
-    }
-};
+
+type PresetPrompt = {
+  id: string
+  title: string
+  description: string
+  prompt: string
+}
 
 // services/DashboardService.ts
 interface DashboardElement {
@@ -373,9 +384,6 @@ export async function POST(request: Request){
   const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId); // this will search Purchase order folder in my user folder. If the folder is not there, it will create a new folder
   console.log('purchaseorderfolder is ', purchaseOrderFolderId);
   const {default_columns, filterNameMap} = await  dashboardService.getDefaultColumnsAndFilterNameMap("37", "Purchase Orders"); // for now, we are taking default_columns(all columns) from the look/dashboard table. In future we will replace it with the default_columns1
-  // console.log('default columns from tile are ',default_columns, ' and filterNameMap is ',filterNameMap);
-  // const {default_columns1, measures_list} = await dashboardService.fetchingDefaultFilters(); //fetching_defaultfilters(sdk, originalDashboardId,);
-  // console.log('default_columns from model explore is  ',default_columns1, ' and measure list is ',measures_list);
 
   const selectedColumns = searchParams.getAll("columns") || default_columns; // user selected some columns from default columns in ui. Only these columns should be in dashboard table
   console.log('selected columns are ',selectedColumns);
@@ -486,7 +494,6 @@ if (originalDashboardId) {
       const originalQuery = await sdk.ok(sdk.query(tile.query_id));
       const listens = tile.result_maker?.filterables?.[0]?.listen || [];
 
-
       // Do something with originalQuery and listens
     } else {
       console.error("Tile not found or missing query_id");
@@ -496,6 +503,13 @@ if (originalDashboardId) {
   }
 }
 
+if(originalDashboardId!=currentDashboardId){
+  const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'executive');
+  // const summary = 'summary testing is goint on';
+  console.log('summary of current dashbaords is ',summary);
+  // createOrUpdateSummaryTile(sdk, currentDashboardId, summary);
+}
+
 
   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
   } catch (error: any) {
@@ -503,3 +517,153 @@ if (originalDashboardId) {
       return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+
+async function createOrUpdateSummaryTile(sdk: any,dashboardId: string, summary: string): Promise<void> {
+  const SUMMARY_TILE_TITLE = "AI-Generated Summary"
+
+  // Get all existing elements in the dashboard
+  const elements = await sdk.ok(sdk.dashboard_dashboard_elements(dashboardId))
+
+  // Check if summary tile already exists
+  const existingSummaryTile = elements.find((el: any) => el.title === SUMMARY_TILE_TITLE)
+
+  // Prepare updated tile data
+  const updatedTileData = {
+    title: SUMMARY_TILE_TITLE,
+    type: 'text',
+    body_text: `<div style="padding: 1rem; font-size: 14px; white-space: pre-wrap;">${summary}</div>`,
+    row: 0,
+    col: 0,
+    width: 24,
+    height: 6,
+  }
+
+  if (existingSummaryTile && existingSummaryTile.id) {
+    //Update existing tile
+    await sdk.ok(
+    sdk.update_dashboard_element(existingSummaryTile.id, updatedTileData)
+    )
+    console.log('Updated existing summary tile')
+  } else {
+    // Create new tile
+    const newTile = {
+      ...updatedTileData,
+      dashboard_id: dashboardId,
+    }
+    console.log('new tile data is ',newTile);
+
+    await sdk.ok(sdk.create_dashboard_element(newTile))
+    console.log('Created new summary tile')
+  }
+}
+
+const PRESET_PROMPTS: PresetPrompt[] = [
+  {
+    id: 'executive',
+    title: 'Executive Style',
+    description: 'High-level insights focused on business impact',
+    prompt:
+      'Analyze this dashboard with an executive mindset. Focus on key business metrics, strategic implications, and actionable insights.',
+  },
+  {
+    id: 'analyst',
+    title: 'Analyst Style',
+    description: 'Detailed analysis with statistical context',
+    prompt:
+      'Provide a detailed analytical breakdown of this dashboard. Include statistical significance where relevant, highlight correlations, and provide data-driven recommendations.',
+  },
+]
+
+
+async function generateDashboardSummary(
+  sdk: any,
+  dashboardId: string | null,
+  slug: string | null,
+  promptType: string = 'executive' // <-- New parameter for prompt type
+): Promise<string> {
+  let dashboard: any
+
+  if (slug) {
+    const dashboards = await sdk.ok(sdk.search_dashboards({ slug }))
+    if (!dashboards.length) throw new Error(`No dashboard found with slug: ${slug}`)
+    dashboard = dashboards[0]
+  } else if (dashboardId) {
+    const response = await sdk.dashboard(dashboardId)
+    if (!response.ok) throw new Error(`Dashboard not found: ${dashboardId}`)
+    dashboard = response.value
+  } else {
+    throw new Error('Either dashboard_id or slug is required')
+  }
+
+  // Fetch tile data
+  const tilesWithResults = []
+  for (const tile of dashboard.dashboard_elements || []) {
+    if (!tile.query_id) continue
+    try {
+      const queryResult = await sdk.runQuery(tile.query_id, sdk)
+      tilesWithResults.push({
+        title: tile.title,
+        data: queryResult.slice(0, 5),
+      })
+    } catch (err) {
+      console.warn(`Failed to fetch data for tile "${tile.title}"`)
+    }
+  }
+
+  // Find selected prompt
+  const selectedPrompt = PRESET_PROMPTS.find(p => p.id === promptType) || PRESET_PROMPTS[0]
+
+  // Build final prompt
+  const systemPrompt = selectedPrompt.prompt
+
+  const userPrompt = `
+You are summarizing a Looker dashboard titled "${dashboard.title}"
+
+Your task:
+- Extract key metrics and top performers
+- Highlight trends and outliers
+- Use concrete values — do NOT summarize generically
+
+Dashboard Overview:
+Title: ${dashboard.title}
+Description: ${dashboard.description || 'No description provided'}
+
+Tiles:
+${tilesWithResults.map((tile) => {
+    return `Tile: ${tile.title}\nData:\n${JSON.stringify(tile.data, null, 2)}`
+  }).join('\n\n')}
+
+Please include:
+- Top 5–10 vendors/items/categories by spend or count
+- Outliers or unexpected values
+- Summary of total spend, unique vendors, active items
+- Trends over time (if applicable)
+
+Be precise. Avoid vague statements like "provides insights".
+  `
+
+  try {
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-3.5-turbo',
+      messages: [
+        {
+          role: 'system',
+          content: systemPrompt, //  Now uses the prompt from PRESET_PROMPTS
+        },
+        { role: 'user', content: userPrompt },
+      ],
+      max_tokens: 500,
+      temperature: 0.3,
+    })
+
+    return (
+      completion.choices[0]?.message?.content?.trim() ||
+      'No summary generated.'
+    )
+  } catch (error) {
+    console.error('OpenAI API Error:', error)
+    return 'Failed to generate summary'
+  }
+}
+
