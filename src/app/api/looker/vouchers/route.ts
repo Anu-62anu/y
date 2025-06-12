@@ -4,41 +4,48 @@ import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import dynamic from 'next/dynamic';
 import { NextResponse } from 'next/server';
 import { listenerCount } from 'process';
- 
-// Custom Configuration for Looker SDK
-class CustomConfigReader extends NodeSettings {
-    constructor(settings: IApiSettings) {
-        super('', settings);
+import { GoogleGenerativeAI } from '@google/generative-ai'
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+
+// Looker SDK Config
+class EnvConfig extends NodeSettings {
+  constructor(settings: IApiSettings) {
+    super('', settings)
+  }
+
+  readConfig(): IApiSection {
+    return {
+      client_id: process.env.LOOKERSDK_CLIENT_ID!,
+      client_secret: process.env.LOOKERSDK_CLIENT_SECRET!,
     }
- 
-    readConfig(): IApiSection {
-        return {
-            client_id: 'CRW4K2tTnY5NKNxQc9Cb',
-            client_secret: 'G4k5hjMggDT6TdC3V5W66xSj',
-        };
-    }
+  }
 }
- 
-// Initialize Looker SDK
+
 const sdk = LookerNodeSDK.init40(
-    new CustomConfigReader({
-        base_url: 'https://lookerdev.northwell.edu',
-        verify_ssl: false, // Optional: Disable SSL verification if needed
-        timeout: 60,
-    } as IApiSettings)
-);
- 
-// Authenticate before making API calls
+  new EnvConfig({
+    base_url: process.env.LOOKERSDK_BASE_URL!,
+    verify_ssl: process.env.LOOKERSDK_VERIFY_SSL === 'true',
+    timeout: Number(process.env.LOOKERSDK_TIMEOUT) || 60,
+  } as IApiSettings)
+)
+
 async function authenticate() {
-    try {
-        const session = await sdk.authSession.login();
- 
-        console.log("Looker SDK authenticated successfully!");
-    } catch (error) {
-        console.error("Looker Authentication Failed:", error);
-        throw error; // Stop execution if authentication fails
-    }
-};
+  try {
+    const session = await sdk.authSession.login()
+    console.log('Looker SDK authenticated successfully!')
+  } catch (error) {
+    console.error('Looker Authentication Failed:', error)
+    throw error
+  }
+}
+
+type PresetPrompt = {
+  id: string
+  title: string
+  description: string
+  prompt: string
+}
  
 // services/DashboardService.ts
 interface DashboardElement {
@@ -202,8 +209,9 @@ export class DashboardService {
       if (field && dashboard_filter_name) filterNameMap[field] = dashboard_filter_name;
     });
  
+    const uniqueColumns = [...new Set(originalQuery.fields || [])];
     return {
-      default_columns: originalQuery.fields || [],
+      default_columns: uniqueColumns as string[],
       filterNameMap,
     };
   }
@@ -357,7 +365,7 @@ export async function POST(request: Request){
   const originalDashboardId = "4";  //  "hMQro4hbiF0oPJ6rckWtp0"; //"37"; // "5"; // "128"; // "37";  // give original dashboard id
   let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;  // if currentdashboard can be fetched from ui if it is null (this means user login first time), it will be sent back to ui
   const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";  // if  true,  this will  update dashboard with selected columns, selected filter columns
-  const dashboardSavedStatus = searchParams.get("dashboard_saved") === "true"; // saved the copy of current dashboard with the custom name
+  const dashboardSavedStatus = searchParams.get("dashboard_save") === "true"; // saved the copy of current dashboard with the custom name
   const switchDashboardStatus = searchParams.get("switch_dashboard") === "true"; // if true, this will switch the dashboard to selectedDashboardId
   const saveWorkStatus = searchParams.get("save_work_status") === "true"; // if true, this will update current dashbaord before switching to selectedDashboardId
   console.log('dashboardUpdateStatus is ',dashboardUpdateStatus, ' dashboardSavedStatus ',dashboardSavedStatus, 'switchDashboardStatus ',switchDashboardStatus, 'saveWorkStatus ',saveWorkStatus);
@@ -384,6 +392,13 @@ export async function POST(request: Request){
   if(dashboardUpdateStatus){
     await dashboardService.updateDashboard(currentDashboardId, originalDashboardId,selectedColumns,selectedFilterDimensions,filtersFromRequest, filterNameMap);
   }
+
+  if (dashboardSavedStatus) {
+    const customName = searchParams.get("dashboard_title");
+    if (!customName) throw new Error("Missing 'name' parameter");
+    currentDashboardId = await dashboardService.saveDashboardCopy(currentDashboardId, purchaseOrderFolderId, customName);
+    await dashboardService.updateDashboard(currentDashboardId, originalDashboardId,selectedColumns,selectedFilterDimensions,filtersFromRequest, filterNameMap);
+  }
  
   console.log('********_______________________________________***************');
   console.log('now filter values part');
@@ -395,6 +410,8 @@ export async function POST(request: Request){
     currentDashboardId = selectedDashboardId;
     console.log('after switch currentDashboardId is ', currentDashboardId, ' and selectedDashboardID is ',selectedDashboardId);
   }
+
+ 
  
   const allowedMeasures = [
     "base_explore.count",
@@ -408,9 +425,7 @@ export async function POST(request: Request){
   }
  
   const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-  const dashboard_orig = await sdk.ok(sdk.dashboard(originalDashboardId));
-  console.log('origial voucher dashbaord is is ',dashboard_orig.id);
- 
+  
   const defaultFilters = dashboard.dashboard_filters?.map(filter => ({
     name: filter.name,
     title: filter.title,
@@ -459,31 +474,136 @@ export async function POST(request: Request){
   const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
   const dashboardListForUI = dashboardsInFolder.map(d => ({id: d.id!, title: d.title! }));
  
- 
- 
-if (originalDashboardId) {
-  const originaldashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
- 
-  if (originaldashboard) {
-    const tile = originaldashboard.dashboard_elements?.find(
-      (el: any) => el.title === "Voucher" // Replace with actual title
-    );
- 
-    if (tile && tile.query_id) {
-      const originalQuery = await sdk.ok(sdk.query(tile.query_id));
-      const listens = tile.result_maker?.filterables?.[0]?.listen || [];
+  // const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst');
+  const summary = 'summary testing is goint on';
+  console.log('summary of current dashboad is ',summary);
 
-    } else {
-      console.error("Tile not found or missing query_id");
-    }
-  } else {
-    console.error("Dashboard not found");
-  }
-}
 
-  return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns }, { status: 200 });
+  return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns,ai_summary: summary }, { status: 200 });
   } catch (error: any) {
       console.error("Error:", error);
       return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+// to generate ai summary of dashboard
+const PRESET_PROMPTS: PresetPrompt[] = [
+  {
+    id: 'executive',
+    title: 'Executive Style',
+    description: 'High-level insights focused on business impact',
+    prompt:
+      'Analyze this dashboard with an executive mindset. Focus on key business metrics, strategic implications, and actionable insights.',
+  },
+  {
+    id: 'analyst',
+    title: 'Analyst Style',
+    description: 'Detailed analysis with statistical context',
+    prompt:
+      'Provide a detailed analytical breakdown of this dashboard. Include statistical significance where relevant, highlight correlations, and provide data-driven recommendations.',
+  },
+]
+
+// Helper: Run query and return JSON result
+async function runQuery(queryId: string, sdk: any): Promise<any[]> {
+  const result = await sdk.ok(sdk.run_query({ query_id: queryId, result_format: 'json' }))
+  return result
+}
+
+/**
+ * Generates a summary of a Looker dashboard using Gemini AI.
+ *
+ * @param sdk - Authenticated Looker SDK instance
+ * @param dashboardId - Optional dashboard ID
+ * @param slug - Optional dashboard slug
+ * @param promptType - Type of summary style ('executive', 'analyst', etc.)
+ * @returns Summary generated by Gemini as a string
+ */
+async function generateDashboardSummary(
+  sdk: any,
+  dashboardId: string | null,
+  slug: string | null,
+  promptType: string = 'executive'
+): Promise<string> {
+  let dashboard: any
+
+  // Step 1: Get dashboard by slug or ID
+  if (slug) {
+    const dashboards = await sdk.ok(sdk.search_dashboards({ slug }))
+    if (!dashboards.length) {
+      throw new Error(`No dashboard found with slug: ${slug}`)
+    }
+    dashboard = dashboards[0]
+  } else if (dashboardId) {
+    const response = await sdk.dashboard(dashboardId)
+    if (!response.ok) {
+      throw new Error(`Dashboard not found: ID: ${dashboardId}`)
+    }
+    dashboard = response.value
+  } else {
+    throw new Error('Either dashboard_id or slug is required')
+  }
+
+  // Step 2: Fetch each tile's query result
+  const tilesWithResults: Array<{ title: string; query_id: string; data: any[] }> = []
+
+  for (const tile of dashboard.dashboard_elements || []) {
+    if (!tile.query_id) continue
+
+    try {
+      const queryResult = await runQuery(tile.query_id, sdk)
+      tilesWithResults.push({
+        title: tile.title,
+        query_id: tile.query_id,
+        data: queryResult.slice(0, 50), // limit to top 10 rows,
+      })
+    } catch (err) {
+      console.warn(`Failed to fetch data for tile "${tile.title}"`, err)
+    }
+  }
+
+  // Step 3: Build prompt with tile data
+  const selectedPrompt =
+    PRESET_PROMPTS.find((p) => p.id === promptType) || PRESET_PROMPTS[0]
+
+  const userPrompt = `
+You are summarizing a Looker dashboard titled "${dashboard.title}".
+
+Your task:
+- Extract key metrics and top performers
+- Highlight trends and outliers
+- Use concrete values — do NOT summarize generically
+
+Dashboard Overview:
+Title: ${dashboard.title}
+Description: ${dashboard.description || 'No description provided'}
+
+Tiles:
+${tilesWithResults
+  .map((tile) => {
+    return `Tile: ${tile.title}\nData:\n${JSON.stringify(tile.data, null, 2)}`
+  })
+  .join('\n\n')}
+
+Please include:
+- Top 5–10 vendors/items/categories by spend or count
+- Outliers or unexpected values
+- Summary of total spend, unique vendors, active items
+- Trends over time (if applicable)
+
+Be precise. Avoid vague statements like "provides insights".
+`
+
+  // Step 4: Call Gemini API
+  try {
+    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' })
+
+    const result = await model.generateContent(userPrompt)
+    const summary = result.response.text() || 'No summary generated.'
+
+    return summary
+  } catch (error) {
+    console.error('Gemini API Error:', error)
+    throw new Error('Failed to generate summary.')
   }
 }
