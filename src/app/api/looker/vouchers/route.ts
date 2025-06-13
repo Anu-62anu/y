@@ -548,7 +548,16 @@ async function generateDashboardSummary(
   const tilesWithResults: Array<{ title: string; query_id: string; data: any[] }> = []
 
   for (const tile of dashboard.dashboard_elements || []) {
-    if (!tile.query_id) continue
+    // Skip tiles without a query_id or with vis_config.type === 'looker_grid' or 'table'
+    const visConfigType =
+    tile.query?.vis_config?.type || tile.result_maker?.vis_config?.type;
+
+    if (!tile.query_id || visConfigType === 'looker_grid' || visConfigType === 'table') {
+      console.log(`Skipping tile: ${tile.title}`);
+      continue;
+    }
+
+    console.log('Tile title is:', tile.title, ', Type is:', tile.type);
 
     try {
       const queryResult = await runQuery(tile.query_id, sdk)
