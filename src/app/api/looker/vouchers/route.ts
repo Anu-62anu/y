@@ -307,7 +307,7 @@ export class DashboardService {
       let effectiveElementTitle = elementTitle;
  
       if (visType === 'single_value') {
-        effectiveElementTitle = 'PO Count';
+        effectiveElementTitle = '# Vouchers';
         console.log(`Overriding element title to '${effectiveElementTitle}' due to single_value visualization`);
       }
  
