@@ -32,6 +32,8 @@ export default function PurchaseOrderDashboard() {
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
   const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
+  const [aiSummary, setAiSummary] = useState<string>("");
+  const [showAiSummary, setShowAiSummary] = useState<boolean>(false);
 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
@@ -99,6 +101,7 @@ export default function PurchaseOrderDashboard() {
       if (response.ok) {
         setLookerDashboardUrl(data.embedUrl);
         setDefaultFilters(data.filters || []);
+        setAiSummary(data.ai_summary || "No AI summary available.");
         if (data.dashboardId) {
           setCurrentDashboardId(data.dashboardId);
         }
@@ -212,6 +215,11 @@ export default function PurchaseOrderDashboard() {
     setLoadingMessage("Mode is changing");
     setEditMode(!editMode);
     setLoadingMessage(null);
+  };
+
+  // Toggle between Filter view and AI Summary
+  const toggleAiSummary = () => {
+    setShowAiSummary(!showAiSummary);
   };
 
   // Compute filter summary for the left panel
@@ -339,10 +347,10 @@ export default function PurchaseOrderDashboard() {
                   onChange={(e) => setSelectedMeasure(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
                 >
-                <option value="base_explore.po_count">PO Count</option>
-                <option value="base_explore.total_spend">Total Spend</option>
-                <option value="base_explore.volume">Volume</option>
-                <option value="base_explore.po_last_dispatched">Last Dispatched</option>
+                  <option value="base_explore.po_count">PO Count</option>
+                  <option value="base_explore.total_spend">Total Spend</option>
+                  <option value="base_explore.volume">Volume</option>
+                  <option value="base_explore.po_last_dispatched">Last Dispatched</option>
                 </select>
               </label>
             </div>
@@ -418,117 +426,142 @@ export default function PurchaseOrderDashboard() {
         ) : (
           // View Mode - Two Panels
           <div className="flex gap-4 h-full w-full">
-            {/* Left Panel (Filters) */}
+            {/* Left Panel (Filters or AI Summary) */}
             <div className="w-[30%] flex-shrink-0 overflow-y-auto pr-2">
-              {/* Filter Summary */}
+              {/* Filter Summary / AI Summary Toggle */}
               <div className="mb-4">
-                <h3 className="text-md font-semibold mb-2">Applied Filters Summary</h3>
-                {filterSummary.length > 0 ? (
-                  <ul className="text-sm text-gray-600 space-y-1">
-                    {filterSummary.map((item, index) => (
-                      <li key={index}>
-                        <span className="font-medium">{item.title}:</span> {item.value}
-                      </li>
-                    ))}
-                  </ul>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-md font-semibold mb-2">
+                    {showAiSummary ? "AI Summary" : "Applied Filters Summary"}
+                  </h3>
+                  <button
+                    onClick={toggleAiSummary}
+                    className={`px-3 py-1 rounded-md text-sm ${
+                      showAiSummary ? "bg-blue-500 text-white" : "bg-gray-300 text-gray-700"
+                    } hover:bg-opacity-80`}
+                  >
+                    {showAiSummary ? "Show Filters" : "AI Summary"}
+                  </button>
+                </div>
+                {showAiSummary ? (
+                  <div className="text-sm text-gray-600 p-2 border border-gray-200 rounded">
+                    <p>{aiSummary}</p>
+                  </div>
                 ) : (
-                  <p className="text-sm text-gray-500">No filters applied.</p>
+                  <>
+                    {filterSummary.length > 0 ? (
+                      <ul className="text-sm text-gray-600 space-y-1">
+                        {filterSummary.map((item, index) => (
+                          <li key={index}>
+                            <span className="font-medium">{item.title}:</span> {item.value}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-gray-500">No filters applied.</p>
+                    )}
+                  </>
                 )}
               </div>
 
-              {/* Buttons - Apply Filters and Save Default */}
-              <div className="flex space-x-2 mb-4">
-                <button
-                  onClick={() => {
-                    setRightPanelLoading(true);
-                    setLoadingMessage("Applying filters");
-                    fetchDashboard(false, false, false, true);
-                  }}
-                  className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
-                >
-                  Apply Filters
-                </button>
-                <button
-                  onClick={() => {
-                    setRightPanelLoading(true);
-                    setLoadingMessage("Saving default filters");
-                    fetchDashboard(true, false, false, false);
-                  }}
-                  className="flex-1 bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none"
-                >
-                  Save Default
-                </button>
-              </div>
+              {/* Show Filter Inputs and Buttons only when not in AI Summary mode */}
+              {!showAiSummary && (
+                <>
+                  {/* Buttons - Apply Filters and Save Default */}
+                  <div className="flex space-x-2 mb-4">
+                    <button
+                      onClick={() => {
+                        setRightPanelLoading(true);
+                        setLoadingMessage("Applying filters");
+                        fetchDashboard(false, false, false, true);
+                      }}
+                      className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
+                    >
+                      Apply Filters
+                    </button>
+                    <button
+                      onClick={() => {
+                        setRightPanelLoading(true);
+                        setLoadingMessage("Saving default filters");
+                        fetchDashboard(true, false, false, false);
+                      }}
+                      className="flex-1 bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none"
+                    >
+                      Save Default
+                    </button>
+                  </div>
 
-              {/* Filter Inputs and Multi-select Checkboxes */}
-              {defaultFilters &&
-                defaultFilters
-                  .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-                  .map((filter) => {
-                    const selectedValues = selectedFilterValues[filter.name] || [];
-                    return (
-                      <div key={filter.name} className="block mb-4">
-                        <label className="block mb-2">
-                          <span>{filter.title}</span>
-                          <div className="flex items-center space-x-2">
-                            <input
-                              type={filter.type === "field_filter" ? "text" : "date"}
-                              placeholder={`Search ${filter.title}`}
-                              value={searchInputs[filter.name] || ""}
-                              onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
-                              className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-                            />
-                            {selectedValues.length > 0 && (
-                              <button
-                                onClick={() => {
-                                  setSelectedFilterValues((prev) => ({
-                                    ...prev,
-                                    [filter.name]: [],
-                                  }));
-                                  setFilters((prevFilters) => ({
-                                    ...prevFilters,
-                                    [filter.name]: "",
-                                  }));
-                                }}
-                                className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
-                              >
-                                Clear
-                              </button>
-                            )}
+                  {/* Filter Inputs and Multi-select Checkboxes */}
+                  {defaultFilters &&
+                    defaultFilters
+                      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+                      .map((filter) => {
+                        const selectedValues = selectedFilterValues[filter.name] || [];
+                        return (
+                          <div key={filter.name} className="block mb-4">
+                            <label className="block mb-2">
+                              <span>{filter.title}</span>
+                              <div className="flex items-center space-x-2">
+                                <input
+                                  type={filter.type === "field_filter" ? "text" : "date"}
+                                  placeholder={`Search ${filter.title}`}
+                                  value={searchInputs[filter.name] || ""}
+                                  onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
+                                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                                />
+                                {selectedValues.length > 0 && (
+                                  <button
+                                    onClick={() => {
+                                      setSelectedFilterValues((prev) => ({
+                                        ...prev,
+                                        [filter.name]: [],
+                                      }));
+                                      setFilters((prevFilters) => ({
+                                        ...prevFilters,
+                                        [filter.name]: "",
+                                      }));
+                                    }}
+                                    className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
+                                  >
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                            </label>
+                            <div className="mt-2 text-sm text-gray-600">
+                              Selected: {filters[filter.name] || "None"}
+                            </div>
+                            <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
+                              {filter.values.length > 0 ? (
+                                filter.values
+                                  .filter((value: string) =>
+                                    value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
+                                  )
+                                  .map((value: string, index: number) => {
+                                    const trimmedValue = value.trim().split(" (")[0];
+                                    return (
+                                      <label key={index} className="flex items-center space-x-2 mb-1">
+                                        <input
+                                          type="checkbox"
+                                          checked={selectedValues.includes(trimmedValue)}
+                                          onChange={(e) =>
+                                            handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
+                                          }
+                                          className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                        />
+                                        <span>{value.trim()}</span>
+                                      </label>
+                                    );
+                                  })
+                              ) : (
+                                <p className="text-sm text-gray-500">No values available</p>
+                              )}
+                            </div>
                           </div>
-                        </label>
-                        <div className="mt-2 text-sm text-gray-600">
-                          Selected: {filters[filter.name] || "None"}
-                        </div>
-                        <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
-                          {filter.values.length > 0 ? (
-                            filter.values
-                              .filter((value: string) =>
-                                value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
-                              )
-                              .map((value: string, index: number) => {
-                                const trimmedValue = value.trim().split(" (")[0];
-                                return (
-                                  <label key={index} className="flex items-center space-x-2 mb-1">
-                                    <input
-                                      type="checkbox"
-                                      checked={selectedValues.includes(trimmedValue)}
-                                      onChange={(e) =>
-                                        handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
-                                      }
-                                      className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
-                                    />
-                                    <span>{value.trim()}</span>
-                                  </label>
-                                );
-                              })
-                          ) : (
-                            <p className="text-sm text-gray-500">No values available</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                </>
+              )}
             </div>
 
             {/* Right Panel (Dashboard) */}
