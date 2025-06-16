@@ -311,17 +311,6 @@ async function generateDashboardSummary(
     try {
       const originalQuery = await sdk.ok(sdk.query(tile.query_id));
 
-      // // Map filter keys from UI (e.g., "PO Date") to actual LookML dimensions (e.g., base_explore.po_dt_date)
-      // const mappedFilters: Record<string, string> = {};
-      // if (filtersFromRequest) {
-      //   Object.entries(filtersFromRequest).forEach(([key, value]) => {
-      //     const dimension = filterNameMap[key]; // e.g., PO Date → base_explore.po_dt_date
-      //     if (dimension) {
-      //       mappedFilters[dimension] = value;
-      //     }
-      //   });
-      // }
-
       console.log('original filters are ',originalQuery.filters);
 
       // Create new query with filters applied
