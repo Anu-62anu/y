@@ -322,6 +322,8 @@ async function generateDashboardSummary(
       //   });
       // }
 
+      console.log('original filters are ',originalQuery.filters);
+
       // Create new query with filters applied
       const newQuery = await sdk.ok(
         sdk.create_query({
@@ -554,15 +556,34 @@ export async function POST(request: Request) {
         };
       });
 
-    const cleanedFilters: Record<string, string> = {};
-    Object.entries(filtersFromRequest).forEach(([key, value]) => {
-      const dimension = Object.keys(filterNameMap).find(dim => filterNameMap[dim] === key);
-      if (dimension) {
-        cleanedFilters[dimension] = value;
+      function getDefaultFilterValues(dashboardFilters: any[]) {
+        const defaults: Record<string, string> = {};
+        dashboardFilters.forEach((filter) => {
+          if (filter.default_value && filter.dimension) {
+            defaults[filter.dimension] = filter.default_value;
+          }
+        });
+        return defaults;
       }
-    });
 
-    console.log('cleaned filters, ',cleanedFilters);
+      const defaultFilterValues = getDefaultFilterValues(defaultFilters);
+
+      // Cleaned user filters
+      const cleanedFilters: Record<string, string> = {};
+      Object.entries(filtersFromRequest).forEach(([key, value]) => {
+        const dimension = Object.keys(filterNameMap).find(dim => filterNameMap[dim] === key);
+        if (dimension) {
+          cleanedFilters[dimension] = value;
+        }
+      });
+      
+      // Merge user filters + default filters
+      const finalFilters = {
+        ...defaultFilterValues,
+        ...cleanedFilters
+      };
+
+      console.log('Final filters applied:', finalFilters);
 
     const filterParams = Object.keys(filtersFromRequest).length > 0? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`: '';
     let queryParams = '';
@@ -575,7 +596,7 @@ export async function POST(request: Request) {
     const dashboardListForUI = dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
 
     // Generate AI Summary
-    const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', cleanedFilters, filterNameMap);
+    const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
     console.log('summary of current dashboard is ', summary);
 
     return NextResponse.json({
