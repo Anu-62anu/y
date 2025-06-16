@@ -570,12 +570,15 @@ export async function POST(request: Request) {
 
       // Cleaned user filters
       const cleanedFilters: Record<string, string> = {};
-      Object.entries(filtersFromRequest).forEach(([key, value]) => {
-        const dimension = Object.keys(filterNameMap).find(dim => filterNameMap[dim] === key);
-        if (dimension) {
+      for (const dimension of selectedFilterDimensions) {
+        const title = filterNameMap[dimension] || dimension;
+        const value = filtersFromRequest[title] || '';
+        if (value !== '') {
           cleanedFilters[dimension] = value;
         }
-      });
+      }
+      
+      console.log('cleaned filters:', cleanedFilters);
       
       // Merge user filters + default filters
       const finalFilters = {
