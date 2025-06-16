@@ -11,6 +11,7 @@ const DragHandleIcon = () => (
 export default function PurchaseOrderDashboard() {
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [rightPanelLoading, setRightPanelLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<{ [key: string]: string }>({});
@@ -29,11 +30,14 @@ export default function PurchaseOrderDashboard() {
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
+  const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
+  const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
     if (defaultColumns.length > 0 && columnOrder.length === 0) {
-      setColumnOrder(defaultColumns);
+      const uniqueColumns = [...new Set(defaultColumns)];
+      setColumnOrder(uniqueColumns);
     }
   }, [defaultColumns]);
 
@@ -45,7 +49,11 @@ export default function PurchaseOrderDashboard() {
     saveWorkStatus: boolean = false
   ) => {
     try {
-      setLoading(true);
+      if (saveWorkStatus || (isUpdate && !isSave)) {
+        setRightPanelLoading(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
       const queryString = new URLSearchParams({
         measure: selectedMeasure,
@@ -66,11 +74,12 @@ export default function PurchaseOrderDashboard() {
         queryString.append("filterDimensions", dim);
       });
 
-      if (isUpdate) {
+      if (isUpdate && !isSave) {
         queryString.set("dashboard_update", "true");
       }
       if (isSave) {
-        return;
+        queryString.set("dashboard_save", "true");
+        queryString.set("dashboard_title", newDashboardTitle);
       }
       if (switchDashboard) {
         queryString.set("switch_dashboard", "true");
@@ -101,7 +110,6 @@ export default function PurchaseOrderDashboard() {
 
         if (switchDashboard) {
           setSelectedDashboardId(null);
-          // Reset filters and selected values only when switching dashboards
           const initialFilters = data.filters.reduce((acc: any, f: any) => {
             acc[f.name] = "";
             return acc;
@@ -112,7 +120,7 @@ export default function PurchaseOrderDashboard() {
             return acc;
           }, {});
           setSearchInputs(initialSearchInputs);
-          setSelectedFilterValues({}); // Reset only on dashboard switch
+          setSelectedFilterValues({});
         }
 
         if (data.dashboardList && Array.isArray(data.dashboardList)) {
@@ -130,7 +138,12 @@ export default function PurchaseOrderDashboard() {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
+      setRightPanelLoading(false);
       setLoadingMessage(null);
+      if (isSave) {
+        setShowSaveAsModal(false);
+        setNewDashboardTitle("");
+      }
     }
   };
 
@@ -197,10 +210,8 @@ export default function PurchaseOrderDashboard() {
   // Toggle between Edit and View modes
   const toggleEditMode = async () => {
     setLoadingMessage("Mode is changing");
-    if (editMode) {
-      await fetchDashboard(true);
-    }
     setEditMode(!editMode);
+    setLoadingMessage(null);
   };
 
   // Compute filter summary for the left panel
@@ -215,8 +226,28 @@ export default function PurchaseOrderDashboard() {
     <div className="min-h-screen bg-gray-100 p-6">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-blue-700">Purchase Order Dashboard</h1>
+        <h1 className="text-2xl font-bold text-blue-700">Northwell Syntrelis</h1>
         <div className="flex items-center space-x-4">
+          {editMode && (
+            <>
+              <button
+                onClick={() => {
+                  setLoading(true);
+                  setLoadingMessage("Applying changes...");
+                  fetchDashboard(true, false, false, false);
+                }}
+                className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
+              >
+                Save
+              </button>
+              <button
+                onClick={() => setShowSaveAsModal(true)}
+                className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
+              >
+                Save As
+              </button>
+            </>
+          )}
           <button
             onClick={toggleEditMode}
             className={`px-4 py-2 rounded-md ${
@@ -244,9 +275,49 @@ export default function PurchaseOrderDashboard() {
         </div>
       </div>
 
+      {/* Save As Modal */}
+      {showSaveAsModal && (
+        <div className="fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white p-6 rounded-lg shadow-lg w-96">
+            <h2 className="text-lg font-bold mb-4">Save Dashboard As</h2>
+            <input
+              type="text"
+              placeholder="Enter dashboard title"
+              value={newDashboardTitle}
+              onChange={(e) => setNewDashboardTitle(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none mb-4"
+            />
+            <div className="flex justify-end space-x-2">
+              <button
+                onClick={() => {
+                  setShowSaveAsModal(false);
+                  setNewDashboardTitle("");
+                }}
+                className="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  if (newDashboardTitle.trim()) {
+                    setLoading(true);
+                    setLoadingMessage("Saving new dashboard...");
+                    fetchDashboard(false, true, false, false);
+                  }
+                }}
+                className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                disabled={!newDashboardTitle.trim()}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Main Content */}
       <div className="bg-white shadow-md rounded-lg border border-gray-200 p-4 overflow-hidden h-[calc(100vh-120px)]">
-        {/* Loading Overlay */}
+        {/* Full Screen Loading Overlay */}
         {loading && (
           <div className="fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
             <div className="bg-white p-6 rounded-lg shadow-lg">
@@ -256,7 +327,6 @@ export default function PurchaseOrderDashboard() {
             </div>
           </div>
         )}
-
         {editMode ? (
           // Edit Mode - Full Width Panel
           <div className="w-full">
@@ -269,10 +339,10 @@ export default function PurchaseOrderDashboard() {
                   onChange={(e) => setSelectedMeasure(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
                 >
-                  <option value="base_explore.po_count">PO Count</option>
-                  <option value="base_explore.total_spend">Total Spend</option>
-                  <option value="base_explore.volume">Volume</option>
-                  <option value="base_explore.po_last_dispatched">Last Dispatched</option>
+                <option value="base_explore.po_count">PO Count</option>
+                <option value="base_explore.total_spend">Total Spend</option>
+                <option value="base_explore.volume">Volume</option>
+                <option value="base_explore.po_last_dispatched">Last Dispatched</option>
                 </select>
               </label>
             </div>
@@ -370,7 +440,7 @@ export default function PurchaseOrderDashboard() {
               <div className="flex space-x-2 mb-4">
                 <button
                   onClick={() => {
-                    setLoading(true);
+                    setRightPanelLoading(true);
                     setLoadingMessage("Applying filters");
                     fetchDashboard(false, false, false, true);
                   }}
@@ -380,7 +450,7 @@ export default function PurchaseOrderDashboard() {
                 </button>
                 <button
                   onClick={() => {
-                    setLoading(true);
+                    setRightPanelLoading(true);
                     setLoadingMessage("Saving default filters");
                     fetchDashboard(true, false, false, false);
                   }}
@@ -462,7 +532,16 @@ export default function PurchaseOrderDashboard() {
             </div>
 
             {/* Right Panel (Dashboard) */}
-            <div className="w-[70%] overflow-y-auto">
+            <div className="w-[70%] overflow-y-auto relative">
+              {rightPanelLoading && (
+                <div className="absolute inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+                  <div className="bg-white p-6 rounded-lg shadow-lg">
+                    <p className="text-lg font-semibold text-gray-700">
+                      {loadingMessage || "Loading dashboard..."}
+                    </p>
+                  </div>
+                </div>
+              )}
               {error && <p style={{ color: "red" }}>{error}</p>}
               {lookerDashboardUrl && (
                 <iframe
