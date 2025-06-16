@@ -441,37 +441,37 @@ export async function POST(request: Request){
 
   console.log('defaultFilters ',defaultFilters);
 
-  const defaultFilterValues: Record<string, string> = {}; // Explicitly type as Record<string, string>
-    defaultFilters.forEach(filter => {
-      if (filter.default_value && filter.dimension) {
-        defaultFilterValues[filter.dimension] = filter.default_value;
-      }
-    });
+  // const defaultFilterValues: Record<string, string> = {}; // Explicitly type as Record<string, string>
+  //   defaultFilters.forEach(filter => {
+  //     if (filter.default_value && filter.dimension) {
+  //       defaultFilterValues[filter.dimension] = filter.default_value;
+  //     }
+  //   });
 
-    // Step 2: Merge default filters with filtersFromRequest
-    // User-applied filters (filtersFromRequest) should override default filters
-   // Map filter titles to dimensions using filterNameMap
-   const transformedFilters: Record<string, string> = {};
-   const nonFilterParams = ['columns', 'filterDimensions', 'save_work_status', 'measure', 'dashboard_id', 'switch_dashboard', 'dashboard_update','dashboard_save','selected_dashboard_id','filterDimensions','dashboard_title'];
+  //   // Step 2: Merge default filters with filtersFromRequest
+  //   // User-applied filters (filtersFromRequest) should override default filters
+  //  // Map filter titles to dimensions using filterNameMap
+  //  const transformedFilters: Record<string, string> = {};
+  //  const nonFilterParams = ['columns', 'filterDimensions', 'save_work_status', 'measure', 'dashboard_id', 'switch_dashboard', 'dashboard_update','dashboard_save','selected_dashboard_id','filterDimensions','dashboard_title'];
 
-   for (const [key, value] of Object.entries(filtersFromRequest)) {
-     // Skip non-filter parameters
-     if (nonFilterParams.includes(key)) {
-       continue;
-     }
+  //  for (const [key, value] of Object.entries(filtersFromRequest)) {
+  //    // Skip non-filter parameters
+  //    if (nonFilterParams.includes(key)) {
+  //      continue;
+  //    }
 
-     // Map filter title to dimension using filterNameMap
-     const dimension = filterNameMap[key] || key;
-     transformedFilters[dimension] = value;
-   }
+  //    // Map filter title to dimension using filterNameMap
+  //    const dimension = filterNameMap[key] || key;
+  //    transformedFilters[dimension] = value;
+  //  }
 
-   // Merge default filters with transformed filters
-   filtersFromRequest = {
-     ...defaultFilterValues,
-     ...transformedFilters
-   };
+  //  // Merge default filters with transformed filters
+  //  filtersFromRequest = {
+  //    ...defaultFilterValues,
+  //    ...transformedFilters
+  //  };
 
-   console.log('Transformed filtersFromRequest:', filtersFromRequest);
+  //  console.log('Transformed filtersFromRequest:', filtersFromRequest);
   // Fetch unique filter dimension
   const uniqueDimensions = [...new Set(
     defaultFilters
@@ -512,8 +512,8 @@ export async function POST(request: Request){
   const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
   const dashboardListForUI = dashboardsInFolder.map(d => ({id: d.id!, title: d.title! }));
  
-  // const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', filtersFromRequest);
-  const summary = 'summary testing is goint on';
+  const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', filtersFromRequest);
+  //const summary = 'summary testing is goint on';
   console.log('summary of current dashboad is ',summary);
 
   return NextResponse.json({ embedUrl, filters: filtersWithValues, dashboardId: currentDashboardId, dashboardList: dashboardListForUI, default_columns: default_columns,ai_summary: summary }, { status: 200 });
@@ -522,18 +522,6 @@ export async function POST(request: Request){
       return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
