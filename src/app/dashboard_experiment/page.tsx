@@ -2,12 +2,32 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
-
+ 
 // Icon for drag handle (you can replace this with an actual icon library like react-icons)
 const DragHandleIcon = () => (
   <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
 );
-
+ 
+// Add this helper function to check if a filter is a date field
+const isDateFilter = (filterName: string, dimension: string) => {
+  return filterName.toLowerCase().includes('date') ||
+         filterName.toLowerCase().includes('time') ||
+         dimension?.toLowerCase().includes('date') ||
+         dimension?.toLowerCase().includes('time');
+};
+ 
+// Add this helper function to check if a value is a relative date option
+const isRelativeDateOption = (value: string) => {
+  const relativeDateOptions = ['Last 1 month', 'Last 4 months', 'Last 1 year', 'Last 2 years', 'Last 5 years'];
+  return relativeDateOptions.includes(value);
+};
+ 
+// Check if filter is specifically PO Date
+const isPODateFilter = (filterName: string, dimension: string) => {
+  return filterName.toLowerCase().includes('po') &&
+         (filterName.toLowerCase().includes('date') || dimension?.toLowerCase().includes('date'));
+};
+ 
 export default function PurchaseOrderDashboard() {
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,7 +54,19 @@ export default function PurchaseOrderDashboard() {
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
   const [aiSummary, setAiSummary] = useState<string>("");
   const [showAiSummary, setShowAiSummary] = useState<boolean>(false);
-
+ 
+  // Add state for PO Date slider
+  const [poDateSliderValue, setPoDateSliderValue] = useState<number>(2); // default to "Last 1 year"
+ 
+  // Define relative date options
+  const relativeDateOptions = [
+    'Last 1 month',
+    'Last 4 months',
+    'Last 1 year',
+    'Last 2 years',
+    'Last 5 years'
+  ];
+ 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
     if (defaultColumns.length > 0 && columnOrder.length === 0) {
@@ -42,7 +74,7 @@ export default function PurchaseOrderDashboard() {
       setColumnOrder(uniqueColumns);
     }
   }, [defaultColumns]);
-
+ 
   // Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
@@ -65,17 +97,17 @@ export default function PurchaseOrderDashboard() {
           return acc;
         }, {} as Record<string, string>),
       });
-
+ 
       columnOrder
         .filter((col) => selectedColumns.includes(col))
         .forEach((col) => {
           queryString.append("columns", col);
         });
-
+ 
       selectedFilterColumns.forEach((dim) => {
         queryString.append("filterDimensions", dim);
       });
-
+ 
       if (isUpdate && !isSave) {
         queryString.set("dashboard_update", "true");
       }
@@ -90,14 +122,14 @@ export default function PurchaseOrderDashboard() {
       if (saveWorkStatus) {
         queryString.set("save_work_status", "true");
       }
-
+ 
       const response = await fetch(`/api/looker/dashboard_experiment?${queryString.toString()}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-
+ 
       const data = await response.json();
-
+ 
       if (response.ok) {
         setLookerDashboardUrl(data.embedUrl);
         setDefaultFilters(data.filters || []);
@@ -105,12 +137,12 @@ export default function PurchaseOrderDashboard() {
         if (data.dashboardId) {
           setCurrentDashboardId(data.dashboardId);
         }
-
+ 
         if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
           setDefaultColumns(data.default_columns);
           setSelectedColumns(data.default_columns);
         }
-
+ 
         if (switchDashboard) {
           setSelectedDashboardId(null);
           const initialFilters = data.filters.reduce((acc: any, f: any) => {
@@ -125,11 +157,11 @@ export default function PurchaseOrderDashboard() {
           setSearchInputs(initialSearchInputs);
           setSelectedFilterValues({});
         }
-
+ 
         if (data.dashboardList && Array.isArray(data.dashboardList)) {
           setDashboardOptions(data.dashboardList);
         }
-
+ 
         if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
           const initialSelected = data.filters.map((f: any) => f.dimension);
           setSelectedFilterColumns(initialSelected);
@@ -149,12 +181,12 @@ export default function PurchaseOrderDashboard() {
       }
     }
   };
-
+ 
   // Initial fetch of the dashboard URL and default filters
   useEffect(() => {
     fetchDashboard();
   }, []);
-
+ 
   // Trigger fetch when selectedDashboardId changes
   useEffect(() => {
     if (selectedDashboardId) {
@@ -162,17 +194,28 @@ export default function PurchaseOrderDashboard() {
       fetchDashboard(false, false, true, false);
     }
   }, [selectedDashboardId]);
-
-  // Handle filter value selection (multiple values)
+ 
+  // Modified handleFilterValueChange function with date filter logic
   const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
+    const filter = defaultFilters.find(f => f.name === filterName);
+    const isDateField = isDateFilter(filterName, filter?.dimension);
+   
     setSelectedFilterValues((prev) => {
       const currentValues = prev[filterName] || [];
       let updatedValues: string[];
-      if (isChecked) {
-        updatedValues = [...currentValues, value];
+     
+      if (isDateField && isRelativeDateOption(value)) {
+        // For relative date options, only allow single selection
+        updatedValues = isChecked ? [value] : [];
       } else {
-        updatedValues = currentValues.filter((v) => v !== value);
+        // For other filters, allow multiple selection as before
+        if (isChecked) {
+          updatedValues = [...currentValues, value];
+        } else {
+          updatedValues = currentValues.filter((v) => v !== value);
+        }
       }
+     
       const updatedFilterValues = { ...prev, [filterName]: updatedValues };
       setFilters((prevFilters) => ({
         ...prevFilters,
@@ -181,7 +224,14 @@ export default function PurchaseOrderDashboard() {
       return updatedFilterValues;
     });
   };
-
+ 
+  // Handle PO Date slider change
+  const handlePODateSliderChange = (filterName: string, sliderIndex: number) => {
+    const value = relativeDateOptions[sliderIndex];
+    setPoDateSliderValue(sliderIndex);
+    handleFilterValueChange(filterName, value, true);
+  };
+ 
   // Handle search input changes
   const handleSearchInputChange = (filterName: string, value: string) => {
     setSearchInputs((prev) => ({
@@ -189,7 +239,7 @@ export default function PurchaseOrderDashboard() {
       [filterName]: value,
     }));
   };
-
+ 
   // Toggle checkbox for filter columns
   const toggleFilterColumn = (column: string, isChecked: boolean) => {
     if (isChecked) {
@@ -198,30 +248,30 @@ export default function PurchaseOrderDashboard() {
       setSelectedFilterColumns(selectedFilterColumns.filter((c) => c !== column));
     }
   };
-
+ 
   // Handle drag-and-drop reordering of columns
   const onDragEnd = (result: any) => {
     if (!result.destination) return;
-
+ 
     const reorderedColumns = Array.from(columnOrder);
     const [removed] = reorderedColumns.splice(result.source.index, 1);
     reorderedColumns.splice(result.destination.index, 0, removed);
-
+ 
     setColumnOrder(reorderedColumns);
   };
-
+ 
   // Toggle between Edit and View modes
   const toggleEditMode = async () => {
     setLoadingMessage("Mode is changing");
     setEditMode(!editMode);
     setLoadingMessage(null);
   };
-
+ 
   // Toggle between Filter view and AI Summary
   const toggleAiSummary = () => {
     setShowAiSummary(!showAiSummary);
   };
-
+ 
   // Compute filter summary for the left panel
   const filterSummary = defaultFilters
     .filter((filter) => selectedFilterColumns.includes(filter.dimension) && filters[filter.name])
@@ -229,7 +279,7 @@ export default function PurchaseOrderDashboard() {
       title: filter.title,
       value: filters[filter.name] || "None",
     }));
-
+ 
   // Format AI summary to preserve line breaks and list formatting
   const formatAiSummary = (summary: string) => {
     // Match:
@@ -239,15 +289,15 @@ export default function PurchaseOrderDashboard() {
       /\b(\d{1,3}(?:,\d{3})*)\b/g, // Numbers with commas
       /\b([A-Z][a-z]+(?:\s+[A-Z][a-z\.]+)+)(?=\s*\d)/g, // Proper noun phrases before numbers
     ];
-  
+ 
     return summary.split('\n').map((line, index) => {
       let formattedLine = line;
-  
+ 
       // Apply bold to matched patterns
       boldPatterns.forEach(pattern => {
         formattedLine = formattedLine.replace(pattern, '<strong>$1</strong>');
       });
-  
+ 
       // Handle bullets
       if (formattedLine.startsWith('* ')) {
         formattedLine = formattedLine.replace('* ', '');
@@ -259,7 +309,7 @@ export default function PurchaseOrderDashboard() {
           />
         );
       }
-  
+ 
       return formattedLine.trim() ? (
         <p
           key={index}
@@ -269,7 +319,7 @@ export default function PurchaseOrderDashboard() {
       ) : null;
     });
   };
-  
+ 
   return (
     <div className="min-h-screen bg-gray-100 p-6">
       {/* Header */}
@@ -322,7 +372,7 @@ export default function PurchaseOrderDashboard() {
           </Link>
         </div>
       </div>
-
+ 
       {/* Save As Modal */}
       {showSaveAsModal && (
         <div className="fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
@@ -362,7 +412,7 @@ export default function PurchaseOrderDashboard() {
           </div>
         </div>
       )}
-
+ 
       {/* Main Content */}
       <div className="bg-white shadow-md rounded-lg border border-gray-200 p-4 overflow-hidden h-[calc(100vh-120px)]">
         {/* Full Screen Loading Overlay */}
@@ -394,7 +444,7 @@ export default function PurchaseOrderDashboard() {
                 </select>
               </label>
             </div>
-
+ 
             {/* Column Selection with Drag-and-Drop */}
             <div className="mb-4">
               <h2 className="text-lg font-bold mb-2">Select Columns for Dashboard</h2>
@@ -444,7 +494,7 @@ export default function PurchaseOrderDashboard() {
                 </Droppable>
               </DragDropContext>
             </div>
-
+ 
             {/* Filter Column Selection */}
             <div className="mb-4">
               <h2 className="text-lg font-bold mb-2">Select Columns for Filters</h2>
@@ -503,7 +553,7 @@ export default function PurchaseOrderDashboard() {
                   </>
                 )}
               </div>
-
+ 
               {/* Show Filter Inputs and Buttons only when not in AI Summary mode */}
               {!showAiSummary && (
                 <>
@@ -530,26 +580,81 @@ export default function PurchaseOrderDashboard() {
                       Save Default
                     </button>
                   </div>
-
-                  {/* Filter Inputs and Multi-select Checkboxes */}
+ 
+                  {/* Filter Inputs and Multi-select Checkboxes with Enhanced Date Handling and Slider */}
                   {defaultFilters &&
                     defaultFilters
                       .filter((filter) => selectedFilterColumns.includes(filter.dimension))
                       .map((filter) => {
                         const selectedValues = selectedFilterValues[filter.name] || [];
+                        const isDateField = isDateFilter(filter.name, filter.dimension);
+                        const isPODate = isPODateFilter(filter.name, filter.dimension);
+                       
                         return (
                           <div key={filter.name} className="block mb-4">
                             <label className="block mb-2">
                               <span>{filter.title}</span>
-                              <div className="flex items-center space-x-2">
-                                <input
-                                  type={filter.type === "field_filter" ? "text" : "date"}
-                                  placeholder={`Search ${filter.title}`}
-                                  value={searchInputs[filter.name] || ""}
-                                  onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
-                                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-                                />
-                                {selectedValues.length > 0 && (
+                             
+                              {/* Show slider for PO Date filter */}
+                              {isPODate && (
+                                <div className="mt-3 mb-3">
+                                  <div className="flex items-center justify-between text-sm text-gray-600 mb-2">
+                                    <span>1 month</span>
+                                    <span className="font-medium">Selected: {relativeDateOptions[poDateSliderValue]}</span>
+                                    <span>5 years</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min="0"
+                                    max="4"
+                                    step="1"
+                                    value={poDateSliderValue}
+                                    onChange={(e) => handlePODateSliderChange(filter.name, Number(e.target.value))}
+                                    className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
+                                    style={{
+                                      background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${(poDateSliderValue / 4) * 100}%, #d1d5db ${(poDateSliderValue / 4) * 100}%, #d1d5db 100%)`
+                                    }}
+                                  />
+                                  <div className="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>1M</span>
+                                    <span>4M</span>
+                                    <span>1Y</span>
+                                    <span>2Y</span>
+                                    <span>5Y</span>
+                                  </div>
+                                </div>
+                              )}
+                             
+                              {!isDateField && (
+                                <div className="flex items-center space-x-2">
+                                  <input
+                                    type={filter.type === "field_filter" ? "text" : "date"}
+                                    placeholder={`Search ${filter.title}`}
+                                    value={searchInputs[filter.name] || ""}
+                                    onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
+                                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                                  />
+                                  {selectedValues.length > 0 && (
+                                    <button
+                                      onClick={() => {
+                                        setSelectedFilterValues((prev) => ({
+                                          ...prev,
+                                          [filter.name]: [],
+                                        }));
+                                        setFilters((prevFilters) => ({
+                                          ...prevFilters,
+                                          [filter.name]: "",
+                                        }));
+                                      }}
+                                      className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              {isDateField && selectedValues.length > 0 && (
+                                <div className="flex items-center justify-end mt-2">
                                   <button
                                     onClick={() => {
                                       setSelectedFilterValues((prev) => ({
@@ -560,33 +665,50 @@ export default function PurchaseOrderDashboard() {
                                         ...prevFilters,
                                         [filter.name]: "",
                                       }));
+                                      // Reset slider to default position for PO Date
+                                      if (isPODate) {
+                                        setPoDateSliderValue(2);
+                                      }
                                     }}
                                     className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
                                   >
                                     Clear
                                   </button>
-                                )}
-                              </div>
+                                </div>
+                              )}
                             </label>
                             <div className="mt-2 text-sm text-gray-600">
                               Selected: {filters[filter.name] || "None"}
                             </div>
+                           
+                            {/* Show radio buttons for PO Date (alongside slider) or normal checkboxes for other filters */}
                             <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
                               {filter.values.length > 0 ? (
                                 filter.values
-                                  .filter((value: string) =>
-                                    value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
-                                  )
+                                  .filter((value: string) => {
+                                    if (isDateField) return true; // Don't filter date options
+                                    return value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "");
+                                  })
                                   .map((value: string, index: number) => {
                                     const trimmedValue = value.trim().split(" (")[0];
+                                    const inputType = isDateField && isRelativeDateOption(trimmedValue) ? "radio" : "checkbox";
+                                   
                                     return (
                                       <label key={index} className="flex items-center space-x-2 mb-1">
                                         <input
-                                          type="checkbox"
+                                          type={inputType}
+                                          name={isDateField ? `date-${filter.name}` : undefined} // Group radio buttons for date fields
                                           checked={selectedValues.includes(trimmedValue)}
-                                          onChange={(e) =>
-                                            handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
-                                          }
+                                          onChange={(e) => {
+                                            handleFilterValueChange(filter.name, trimmedValue, e.target.checked);
+                                            // Update slider position when radio button is clicked for PO Date
+                                            if (isPODate && isRelativeDateOption(trimmedValue)) {
+                                              const sliderIndex = relativeDateOptions.indexOf(trimmedValue);
+                                              if (sliderIndex !== -1) {
+                                                setPoDateSliderValue(sliderIndex);
+                                              }
+                                            }
+                                          }}
                                           className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
                                         />
                                         <span>{value.trim()}</span>
@@ -603,11 +725,11 @@ export default function PurchaseOrderDashboard() {
                 </>
               )}
             </div>
-
+ 
             {/* Right Panel (Dashboard) */}
             <div className="w-[70%] overflow-y-auto relative">
               {rightPanelLoading && (
-                <div className="absolute inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+                <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
                   <div className="bg-white p-6 rounded-lg shadow-lg">
                     <p className="text-lg font-semibold text-gray-700">
                       {loadingMessage || "Loading dashboard..."}
@@ -633,3 +755,4 @@ export default function PurchaseOrderDashboard() {
     </div>
   );
 }
+ 
