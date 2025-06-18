@@ -230,6 +230,46 @@ export default function PurchaseOrderDashboard() {
       value: filters[filter.name] || "None",
     }));
 
+  // Format AI summary to preserve line breaks and list formatting
+  const formatAiSummary = (summary: string) => {
+    // Match:
+    // - Numbers with commas (e.g., 15,210)
+    // - Words that look like proper nouns before numbers (e.g., "Cardinal Health 209 Inc")
+    const boldPatterns = [
+      /\b(\d{1,3}(?:,\d{3})*)\b/g, // Numbers with commas
+      /\b([A-Z][a-z]+(?:\s+[A-Z][a-z\.]+)+)(?=\s*\d)/g, // Proper noun phrases before numbers
+    ];
+  
+    return summary.split('\n').map((line, index) => {
+      let formattedLine = line;
+  
+      // Apply bold to matched patterns
+      boldPatterns.forEach(pattern => {
+        formattedLine = formattedLine.replace(pattern, '<strong>$1</strong>');
+      });
+  
+      // Handle bullets
+      if (formattedLine.startsWith('* ')) {
+        formattedLine = formattedLine.replace('* ', '');
+        return (
+          <li
+            key={index}
+            className="ml-4 list-disc"
+            dangerouslySetInnerHTML={{ __html: formattedLine }}
+          />
+        );
+      }
+  
+      return formattedLine.trim() ? (
+        <p
+          key={index}
+          className="mb-2"
+          dangerouslySetInnerHTML={{ __html: formattedLine }}
+        />
+      ) : null;
+    });
+  };
+  
   return (
     <div className="min-h-screen bg-gray-100 p-6">
       {/* Header */}
@@ -445,7 +485,7 @@ export default function PurchaseOrderDashboard() {
                 </div>
                 {showAiSummary ? (
                   <div className="text-sm text-gray-600 p-2 border border-gray-200 rounded">
-                    <p>{aiSummary}</p>
+                    {formatAiSummary(aiSummary)}
                   </div>
                 ) : (
                   <>
