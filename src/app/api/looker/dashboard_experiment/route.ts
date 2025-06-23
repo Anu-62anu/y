@@ -79,7 +79,6 @@ function buildNameToDimensionMap(defaultFilters: any[], defaultColumns: string[]
   return nameToDimensionMap;
 }
 
-
 // New function to parse natural language query into searchParams-like dictionary
 function parseNaturalLanguageQuery(query: string) {
   const params: { [key: string]: string } = {};
@@ -126,6 +125,89 @@ interface DashboardFilter {
 interface FilterValueMap {
   dimension: string;
   values: string[];
+}
+
+// Helper function to convert slider index to relative date string
+function getRelativeDateFromIndex(index: string | number): string {
+  const relativeDateOptions = [
+    'Last 1 month',
+    'Last 4 months', 
+    'Last 1 year',
+    'Last 2 years',
+    'Last 5 years'
+  ];
+  
+  const numIndex = typeof index === 'string' ? parseInt(index) : index;
+  return relativeDateOptions[numIndex] || relativeDateOptions[2]; // default to "Last 1 year"
+}
+
+// Enhanced helper function to convert relative date ranges to actual date filters
+function convertRelativeDateToFilter(relativeDate: string): string {
+  const now = new Date();
+  let startDate: Date;
+
+  // Handle both direct values and slider index values
+  const normalizedValue = relativeDate.toLowerCase().trim();
+
+  switch (normalizedValue) {
+    case 'last 1 month':
+    case '0': // slider index 0
+      startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+      break;
+    case 'last 4 months':
+    case '1': // slider index 1
+      startDate = new Date(now.getFullYear(), now.getMonth() - 4, now.getDate());
+      break;
+    case 'last 1 year':
+    case '2': // slider index 2
+      startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+      break;
+    case 'last 2 years':
+    case '3': // slider index 3
+      startDate = new Date(now.getFullYear() - 2, now.getMonth(), now.getDate());
+      break;
+    case 'last 5 years':
+    case '4': // slider index 4
+      startDate = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate());
+      break;
+    default:
+      return relativeDate; // Return as-is if not a relative date
+  }
+
+  // Format dates as YYYY-MM-DD
+  const formatDate = (date: Date) => date.toISOString().split('T')[0];
+  return `${formatDate(startDate)} to ${formatDate(now)}`;
+}
+
+// Helper function to get actual date range for querying
+function getDateRangeForQuery(relativeDate: string): string {
+  const now = new Date();
+  let startDate: Date;
+
+  switch (relativeDate.toLowerCase()) {
+    case 'last 1 month':
+      startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+      break;
+    case 'last 4 months':
+      startDate = new Date(now.getFullYear(), now.getMonth() - 4, now.getDate());
+      break;
+    case 'last 1 year':
+      startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+      break;
+    case 'last 2 years':
+      startDate = new Date(now.getFullYear() - 2, now.getMonth(), now.getDate());
+      break;
+    case 'last 5 years':
+      startDate = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate());
+      break;
+    default:
+      // Default to last 1 year
+      startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+  }
+
+  // Format dates as YYYY-MM-DD for Looker query
+  const formatDate = (date: Date) => date.toISOString().split('T')[0];
+  return `${formatDate(startDate)} to ${formatDate(now)}`;
 }
 
 export class DashboardService {
@@ -211,9 +293,9 @@ export class DashboardService {
     }
 
     for (const dimension of selectedFilterDimensions) {
-      const title =  filterNameMap[dimension] || dimension;
-      const defaultValue =   title ? (filtersFromRequest[title] || "") : "";
-      console.log('title ',title, ' defaultValue is ',defaultValue);
+      const title = filterNameMap[dimension] || dimension;
+      const defaultValue = title ? (filtersFromRequest[title] || "") : "";
+      console.log('title ', title, ' defaultValue is ', defaultValue);
       const filterData = {
         dashboard_id: currentDashboardId,
         title,
@@ -251,7 +333,7 @@ export class DashboardService {
     // console.log('original query is ',originalQuery);
 
     const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-    console.log('listens are ',listens);
+    console.log('listens are ', listens);
     const filterNameMap: Record<string, string> = {};
     listens.forEach(({ field, dashboard_filter_name }: any) => {
       if (field && dashboard_filter_name) filterNameMap[field] = dashboard_filter_name;
@@ -264,6 +346,7 @@ export class DashboardService {
     };
   }
 
+  // Enhanced getFilterValues method with PO counts for date fields
   async getFilterValues(dimensions: string[], selectedMeasure: string) {
     const model = "supply_chain";
     const view = "all_pos_v1";
@@ -271,7 +354,68 @@ export class DashboardService {
     return await Promise.all(
       dimensions.map(async (dimension) => {
         if (!dimension) return { dimension, values: [] };
+        
+        // Check if this is a date dimension
+        const isDateField = dimension.toLowerCase().includes('date') || 
+                           dimension.toLowerCase().includes('time') ||
+                           dimension === 'base_explore.po_date';
+
+        if (isDateField) {
+          // For date fields, fetch PO counts for each relative date range
+          const relativeDateOptions = [
+            'Last 1 month',    // index 0
+            'Last 4 months',   // index 1
+            'Last 1 year',     // index 2
+            'Last 2 years',    // index 3
+            'Last 5 years'     // index 4
+          ];
+
+          const valuesWithCounts = await Promise.all(
+            relativeDateOptions.map(async (relativeDate) => {
+              try {
+                // Get the actual date range for the query
+                const dateRange = getDateRangeForQuery(relativeDate);
+                
+                // Create a query to get the count for this date range
+                const query = await this.sdk.ok(
+                  this.sdk.create_query({
+                    model,
+                    view,
+                    fields: ["count_distinct(base_explore.po_id)", selectedMeasure],
+                    filters: {
+                      [dimension]: dateRange
+                    },
+                    limit: "1"
+                  })
+                );
+
+                const queryResult = await this.sdk.ok(
+                  this.sdk.run_query({ 
+                    query_id: query.id, 
+                    result_format: "json" 
+                  })
+                );
+
+                const parsedResult = Array.isArray(queryResult) ? queryResult : [];
+                const count = parsedResult.length > 0 ? 
+                  (Number(parsedResult[0][selectedMeasure]) || 0) : 0;
+
+                return `${relativeDate} (${count})`;
+              } catch (error) {
+                console.error(`Error fetching count for ${relativeDate}:`, error);
+                return `${relativeDate} (0)`;
+              }
+            })
+          );
+
+          return {
+            dimension,
+            values: valuesWithCounts
+          };
+        }
+
         try {
+          // For non-date fields, fetch actual values from Looker (existing logic)
           const query = await this.sdk.ok(
             this.sdk.create_query({
               model,
@@ -368,6 +512,10 @@ async function generateDashboardSummary(
 
     try {
       const originalQuery = await sdk.ok(sdk.query(tile.query_id));
+
+      console.log('original filters are ', originalQuery.filters);
+
+      // Create new query with filters applied
       const newQuery = await sdk.ok(
         sdk.create_query({
           model: originalQuery.model,
@@ -396,7 +544,7 @@ async function generateDashboardSummary(
           result_format: 'json'
         })
       );
-      // console.log(`Raw data for tile "${tile.title}":`, JSON.stringify(queryResult.slice(0, 5), null, 2));
+      console.log(`Raw data for tile "${tile.title}":`, JSON.stringify(queryResult.slice(0, 5), null, 2));
       // Store results
       tilesWithResults.push({
         title: tile.title,
@@ -461,17 +609,17 @@ const PRESET_PROMPTS: PresetPrompt[] = [
       'Provide a detailed analytical breakdown of this dashboard. Include statistical significance where relevant, highlight correlations, and provide data-driven recommendations.',
   },
 ];
-
+ 
 export async function POST(request: Request) {
   console.log('________________________________________________________________________________________________________________');
   try {
     // Authenticate SDK session
     await authenticate();
     const { searchParams } = new URL(request.url);
-    console.log('request url is ',request.url);
+    console.log('request url is ', request.url);
     console.log('Received Query Params:', Object.fromEntries(searchParams.entries()));
     const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
-    const originalDashboardId = "209"; // "203";
+    const originalDashboardId = "209";
     let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
     const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
     const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
@@ -479,19 +627,30 @@ export async function POST(request: Request) {
     const saveWorkStatus = searchParams.get("save_work_status") === "true";
     const chatStatus = searchParams.get("chat_status") === "true";
     const chatInput = searchParams.get("chat_input") || "";
-    console.log('chat status ',chatStatus, ' chat input ',chatInput);
-    console.log('dashboardUpdateStatus is ', dashboardUpdateStatus, ' dashboardSavedStatus ', dashboardSavedStatus,' switchDashboardStatus ',switchDashboardStatus,' saveWorkStatus ',saveWorkStatus);
+    console.log('chat status ', chatStatus, ' chat input ', chatInput);
+    console.log(
+      'dashboardUpdateStatus is ',
+      dashboardUpdateStatus,
+      ' dashboardSavedStatus ',
+      dashboardSavedStatus,
+      ' switchDashboardStatus ',
+      switchDashboardStatus,
+      ' saveWorkStatus ',
+      saveWorkStatus
+    );
     const selectedDashboardId = searchParams.get("selected_dashboard_id");
     let filtersFromRequest = Object.fromEntries(searchParams.entries());
     const targetFolderId = "30";
     const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
-    console.log('selectedFilter dimensions are ',selectedFilterDimensions);
+    console.log('selectedFilter dimensions are ', selectedFilterDimensions);
 
     const dashboardService = new DashboardService(sdk);
     const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
 
-    const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(originalDashboardId,"Open PO Details");
-    // console.log('default columns ',default_columns, 'filter name map is ',filterNameMap);
+    const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
+      originalDashboardId,
+      "Open PO Details"
+    );
 
     const selectedColumns = searchParams.getAll("columns") || default_columns;
 
@@ -506,24 +665,28 @@ export async function POST(request: Request) {
       default_value: filter.default_value,
     })) || [];
 
-    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters,default_columns);
+    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
     // Create reverse map
     const dimensionToNameMap = Object.entries(nameToDimensionMap).reduce((acc, [name, dimension]) => {
       acc[dimension] = name;
       return acc;
     }, {} as Record<string, string>);
 
-
     // Handle chat input if present
     let parsedParams = {};
     if (chatStatus && chatInput) {
       parsedParams = parseNaturalLanguageQuery(chatInput);
-      console.log('parsedParams are ',parsedParams);
-
+      console.log('parsedParams are ', parsedParams);
     }
 
-    if (dashboardUpdateStatus) { await dashboardService.updateDashboard(currentDashboardId, originalDashboardId,selectedColumns, selectedFilterDimensions,filtersFromRequest,
-      dimensionToNameMap
+    if (dashboardUpdateStatus) {
+      await dashboardService.updateDashboard(
+        currentDashboardId,
+        originalDashboardId,
+        selectedColumns,
+        selectedFilterDimensions,
+        filtersFromRequest,
+        dimensionToNameMap
       );
     }
 
@@ -545,7 +708,7 @@ export async function POST(request: Request) {
       );
     }
 
-    console.log('dimensionToNameMap are ',dimensionToNameMap);
+    console.log('dimensionToNameMap are ', dimensionToNameMap);
     console.log('********_______________________________________***************');
     console.log('now filter values part');
 
@@ -577,8 +740,6 @@ export async function POST(request: Request) {
     }
 
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-    
-    // console.log('oig_dashboard id ',orig_dashboad.id);
     const defaultFilters = dashboard.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
       title: filter.title,
@@ -589,8 +750,7 @@ export async function POST(request: Request) {
       default_value: filter.default_value,
     })) || [];
 
-    // console.log('defaultFilters ', defaultFilters);
-    // console.log('default columns are ',default_columns);
+    console.log('defaultFilters ', defaultFilters);
 
     const uniqueDimensions = [...new Set(
       defaultFilters
@@ -618,49 +778,77 @@ export async function POST(request: Request) {
         };
       });
 
-      function getDefaultFilterValues(dashboardFilters: any[]) {
-        const defaults: Record<string, string> = {};
-        dashboardFilters.forEach((filter) => {
-          if (filter.default_value && filter.dimension) {
-            defaults[filter.dimension] = filter.default_value;
-          }
-        });
-        return defaults;
-      }
+    function getDefaultFilterValues(dashboardFilters: any[]) {
+      const defaults: Record<string, string> = {};
+      dashboardFilters.forEach((filter) => {
+        if (filter.default_value && filter.dimension) {
+          defaults[filter.dimension] = filter.default_value;
+        }
+      });
+      return defaults;
+    }
 
-      const defaultFilterValues = getDefaultFilterValues(defaultFilters);
-      // console.log('filtervalues map are ',filterNameMap);
+    const defaultFilterValues = getDefaultFilterValues(defaultFilters);
 
-      // Cleaned user filters
-      
-    // Now build cleanedFilters correctly
+    // Combined filter processing - includes both approaches
     const cleanedFilters: Record<string, string> = {};
+    
+    // First approach: Using selectedFilterDimensions with enhanced date handling (from file 1)
+    for (const dimension of selectedFilterDimensions) {
+      const title = filterNameMap[dimension] || dimension;
+      let value = filtersFromRequest[title] || '';
+      
+      // Check if this is a date field
+      const isDateField = dimension.toLowerCase().includes('date') || 
+                         dimension.toLowerCase().includes('time') ||
+                         dimension === 'base_explore.po_date';
+      
+      if (isDateField && value) {
+        // Handle slider index values (0, 1, 2, 3, 4)
+        if (/^\d+$/.test(value) && parseInt(value) >= 0 && parseInt(value) <= 4) {
+          value = getRelativeDateFromIndex(value);
+        }
+        
+        // Convert relative date to actual date range if it's not already in date format
+        if (!value.includes('to') && !value.match(/\d{4}-\d{2}-\d{2}/)) {
+          value = convertRelativeDateToFilter(value);
+        }
+      }
+      
+      if (value !== '') {
+        cleanedFilters[dimension] = value;
+      }
+    }
 
+    // Second approach: Using nameToDimensionMap (from file 2)
     for (const [key, value] of Object.entries(filtersFromRequest)) {
       if (nameToDimensionMap[key]) {
         const dimension = nameToDimensionMap[key];
-        cleanedFilters[dimension] = value;
+        // Only add if not already processed by first approach
+        if (!cleanedFilters[dimension]) {
+          cleanedFilters[dimension] = value;
+        }
       } else {
         console.log(`No mapping found for filter: ${key}`);
       }
     }
 
     console.log('cleanedFilters:', cleanedFilters);
-      
-      // Merge user filters + default filters
-      const finalFilters = {
-        ...defaultFilterValues,
-        ...cleanedFilters
-      };
 
-      console.log('Final filters applied:', finalFilters);
+    // Merge user filters + default filters
+    const finalFilters = {
+      ...defaultFilterValues,
+      ...cleanedFilters
+    };
+
+    console.log('Final filters applied:', finalFilters);
 
     const filterParams = Object.keys(filtersFromRequest).length > 0? `${new URLSearchParams(filtersFromRequest).toString().replace(/%2B/g, '+')}`: '';
     let queryParams = '';
     queryParams = filterParams ? `?${filterParams}`: '';
-    console.log('queryParams ',queryParams);
+    console.log('queryParams ', queryParams);
 
-    const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}`; 
+    const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}`;
     console.log('embedUrl is ', embedUrl);
 
     const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
@@ -668,7 +856,7 @@ export async function POST(request: Request) {
 
     // Generate AI Summary
     const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
-    // console.log('summary of current dashboard is ', summary);
+    console.log('summary of current dashboard is ', summary);
 
     return NextResponse.json({
       embedUrl,
