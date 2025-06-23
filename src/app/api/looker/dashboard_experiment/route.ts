@@ -346,105 +346,120 @@ export class DashboardService {
     };
   }
 
-  // Enhanced getFilterValues method with PO counts for date fields
-  async getFilterValues(dimensions: string[], selectedMeasure: string) {
-    const model = "supply_chain";
-    const view = "all_pos_v1";
+  // Enhanced getFilterValues method with fixed filters applied
+async getFilterValues(dimensions: string[], selectedMeasure: string) {
+  const model = "supply_chain";
+  const view = "all_pos_v1";
 
-    return await Promise.all(
-      dimensions.map(async (dimension) => {
-        if (!dimension) return { dimension, values: [] };
-        
-        // Check if this is a date dimension
-        const isDateField = dimension.toLowerCase().includes('date') || 
-                           dimension.toLowerCase().includes('time') ||
-                           dimension === 'base_explore.po_date';
+  // Common filters to apply to every query
+  const baseFilters = {
+    "base_explore.open_po": "Yes",
+    "base_explore.po_status": "DISPATCHED",
+    "base_explore.cancel_status": "A"
+  };
 
-        if (isDateField) {
-          // For date fields, fetch PO counts for each relative date range
-          const relativeDateOptions = [
-            'Last 1 month',    // index 0
-            'Last 4 months',   // index 1
-            'Last 1 year',     // index 2
-            'Last 2 years',    // index 3
-            'Last 5 years'     // index 4
-          ];
+  return await Promise.all(
+    dimensions.map(async (dimension) => {
+      if (!dimension) return { dimension, values: [] };
 
-          const valuesWithCounts = await Promise.all(
-            relativeDateOptions.map(async (relativeDate) => {
-              try {
-                // Get the actual date range for the query
-                const dateRange = getDateRangeForQuery(relativeDate);
-                
-                // Create a query to get the count for this date range
-                const query = await this.sdk.ok(
-                  this.sdk.create_query({
-                    model,
-                    view,
-                    fields: ["count_distinct(base_explore.po_id)", selectedMeasure],
-                    filters: {
-                      [dimension]: dateRange
-                    },
-                    limit: "1"
-                  })
-                );
+      const isDateField =
+        dimension.toLowerCase().includes("date") ||
+        dimension.toLowerCase().includes("time") ||
+        dimension === "base_explore.po_date";
 
-                const queryResult = await this.sdk.ok(
-                  this.sdk.run_query({ 
-                    query_id: query.id, 
-                    result_format: "json" 
-                  })
-                );
+      if (isDateField) {
+        const relativeDateOptions = [
+          "Last 1 month",
+          "Last 4 months",
+          "Last 1 year",
+          "Last 2 years",
+          "Last 5 years"
+        ];
 
-                const parsedResult = Array.isArray(queryResult) ? queryResult : [];
-                const count = parsedResult.length > 0 ? 
-                  (Number(parsedResult[0][selectedMeasure]) || 0) : 0;
+        const valuesWithCounts = await Promise.all(
+          relativeDateOptions.map(async (relativeDate) => {
+            try {
+              const dateRange = getDateRangeForQuery(relativeDate);
 
-                return `${relativeDate} (${count})`;
-              } catch (error) {
-                console.error(`Error fetching count for ${relativeDate}:`, error);
-                return `${relativeDate} (0)`;
-              }
-            })
-          );
+              const query = await this.sdk.ok(
+                this.sdk.create_query({
+                  model,
+                  view,
+                  fields: ["count_distinct(base_explore.po_id)", selectedMeasure],
+                  filters: {
+                    ...baseFilters,
+                    [dimension]: dateRange
+                  },
+                  limit: "1"
+                })
+              );
 
-          return {
-            dimension,
-            values: valuesWithCounts
-          };
-        }
+              const queryResult = await this.sdk.ok(
+                this.sdk.run_query({
+                  query_id: query.id,
+                  result_format: "json"
+                })
+              );
 
-        try {
-          // For non-date fields, fetch actual values from Looker (existing logic)
-          const query = await this.sdk.ok(
-            this.sdk.create_query({
-              model,
-              view,
-              fields: [dimension, selectedMeasure],
-              sorts: [`${selectedMeasure} desc`],
-              limit: "7"
-            })
-          );
+              const parsedResult = Array.isArray(queryResult) ? queryResult : [];
+              const count =
+                parsedResult.length > 0
+                  ? Number(parsedResult[0][selectedMeasure]) || 0
+                  : 0;
 
-          const queryResult = await this.sdk.ok(this.sdk.run_query({ query_id: query.id, result_format: "json" }));
-          const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+              return `${relativeDate} (${count})`;
+            } catch (error) {
+              console.error(`Error fetching count for ${relativeDate}:`, error);
+              return `${relativeDate} (0)`;
+            }
+          })
+        );
 
-          const allValues = parsedValues
-            .map((row: Record<string, any>) => ({
-              value: String(row[dimension]),
-              count: Number(row[selectedMeasure]) || 0
-            }))
-            .filter(({ value }) => value !== null && value !== undefined);
+        return {
+          dimension,
+          values: valuesWithCounts
+        };
+      }
 
-          const formattedValues = allValues.map(({ value, count }) => `${value} (${count})`);
-          return { dimension, values: formattedValues };
-        } catch (error) {
-          console.error(`Error fetching values for ${dimension}:`, error);
-          return { dimension, values: [] };
-        }
-      })
-    );
-  }
+      try {
+        const query = await this.sdk.ok(
+          this.sdk.create_query({
+            model,
+            view,
+            fields: [dimension, selectedMeasure],
+            filters: baseFilters,
+            sorts: [`${selectedMeasure} desc`],
+            limit: "7"
+          })
+        );
+
+        const queryResult = await this.sdk.ok(
+          this.sdk.run_query({
+            query_id: query.id,
+            result_format: "json"
+          })
+        );
+
+        const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+
+        const allValues = parsedValues
+          .map((row: Record<string, any>) => ({
+            value: String(row[dimension]),
+            count: Number(row[selectedMeasure]) || 0
+          }))
+          .filter(({ value }) => value !== null && value !== undefined);
+
+        const formattedValues = allValues.map(
+          ({ value, count }) => `${value} (${count})`
+        );
+        return { dimension, values: formattedValues };
+      } catch (error) {
+        console.error(`Error fetching values for ${dimension}:`, error);
+        return { dimension, values: [] };
+      }
+    })
+  );
+}
 
   async saveDashboardCopy(currentDashboardId: string, folderId: string, customName: string): Promise<string> {
     const existingDashboards = await this.sdk.ok(
@@ -619,7 +634,7 @@ export async function POST(request: Request) {
     console.log('request url is ', request.url);
     console.log('Received Query Params:', Object.fromEntries(searchParams.entries()));
     const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
-    const originalDashboardId = "209";
+    const originalDashboardId = "221"; //"209";
     let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
     const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
     const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
@@ -655,6 +670,8 @@ export async function POST(request: Request) {
     const selectedColumns = searchParams.getAll("columns") || default_columns;
 
     const orig_dashboad = await sdk.ok(sdk.dashboard(originalDashboardId));
+    const orig_dashboad2 = await sdk.ok(sdk.dashboard("DH12Ff7RHYkX7Iu8PUhHd5"));
+    console.log('original2 dahsboard is ',orig_dashboad2.id);
     const orig_defaultFilters = orig_dashboad.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
       title: filter.title,
