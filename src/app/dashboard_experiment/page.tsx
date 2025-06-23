@@ -118,11 +118,12 @@ export default function PurchaseOrderDashboard() {
     switchDashboard: boolean = false,
     saveWorkStatus: boolean = false,
     chatStatus: boolean = false
+
   ) => {
     try {
       if (saveWorkStatus || (isUpdate && !isSave) || chatStatus) {
         setRightPanelLoading(true);
-      } else {
+      }  else {
         setLoading(true);
       }
       setError(null);
@@ -797,8 +798,7 @@ return (
                     setLoadingMessage("Applying filters");
                     fetchDashboard(false, false, false, true);
                   }}
-                  className="button w-full"
-                >
+                  className="button w-full">
                   Apply Filters
                 </button>
                 <button
