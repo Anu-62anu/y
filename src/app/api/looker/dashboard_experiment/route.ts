@@ -323,6 +323,7 @@ export class DashboardService {
     await this.ensureTileListeners(currentDashboardId, selectedFilterDimensions, filterNameMap);
   }
 
+  // this will return the default column and filter name map (filter dimension to name)
   async getDefaultColumnsAndFilterNameMap(dashboardId: string, tileTitle: string): Promise<{
     default_columns: string[];
     filterNameMap: Record<string, string>;
@@ -333,7 +334,7 @@ export class DashboardService {
     // console.log('original query is ',originalQuery);
 
     const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-    console.log('listens are ', listens);
+    // console.log('listens are ', listens);
     const filterNameMap: Record<string, string> = {};
     listens.forEach(({ field, dashboard_filter_name }: any) => {
       if (field && dashboard_filter_name) filterNameMap[field] = dashboard_filter_name;
@@ -351,7 +352,7 @@ async getFilterValues(dimensions: string[], selectedMeasure: string) {
   const model = "supply_chain";
   const view = "all_pos_v1";
 
-  // Common filters to apply to every query
+  // Common filters to apply to every query (only for open po dashboard)
   const baseFilters = {
     "base_explore.open_po": "Yes",
     "base_explore.po_status": "DISPATCHED",
@@ -461,6 +462,7 @@ async getFilterValues(dimensions: string[], selectedMeasure: string) {
   );
 }
 
+  // it first copy the current dashboard and then update its given name
   async saveDashboardCopy(currentDashboardId: string, folderId: string, customName: string): Promise<string> {
     const existingDashboards = await this.sdk.ok(
       this.sdk.search_dashboards({ title: customName, folder_id: folderId })
@@ -636,12 +638,12 @@ export async function POST(request: Request) {
     const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
     const originalDashboardId = "221"; //"209";
     let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
-    const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
-    const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
+    const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true"; // this will update the dashboard -> for save, save as, save default bottons
+    const dashboardSavedStatus = searchParams.get("dashboard_save") === "true"; // for save as button. (first save the current dashboard copy and then update the copy)
     const switchDashboardStatus = searchParams.get("switch_dashboard") === "true";
-    const saveWorkStatus = searchParams.get("save_work_status") === "true";
-    const chatStatus = searchParams.get("chat_status") === "true";
-    const chatInput = searchParams.get("chat_input") || "";
+    const saveWorkStatus = searchParams.get("save_work_status") === "true"; // it is used in previous version. It's function is to save the existing work, before switch dashboard. Not used now
+    const chatStatus = searchParams.get("chat_status") === "true"; // if true, then it means, user in chat mode in left pannel
+    const chatInput = searchParams.get("chat_input") || ""; // input from the user through chat mode
     console.log('chat status ', chatStatus, ' chat input ', chatInput);
     console.log(
       'dashboardUpdateStatus is ',
@@ -653,9 +655,9 @@ export async function POST(request: Request) {
       ' saveWorkStatus ',
       saveWorkStatus
     );
-    const selectedDashboardId = searchParams.get("selected_dashboard_id");
+    const selectedDashboardId = searchParams.get("selected_dashboard_id"); // user select this dashboard id, this means, he wants to switch to this dashboard
     let filtersFromRequest = Object.fromEntries(searchParams.entries());
-    const targetFolderId = "30";
+    const targetFolderId = "30"; // folder id of my user folder
     const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
     console.log('selectedFilter dimensions are ', selectedFilterDimensions);
 
@@ -670,8 +672,6 @@ export async function POST(request: Request) {
     const selectedColumns = searchParams.getAll("columns") || default_columns;
 
     const orig_dashboad = await sdk.ok(sdk.dashboard(originalDashboardId));
-    const orig_dashboad2 = await sdk.ok(sdk.dashboard("DH12Ff7RHYkX7Iu8PUhHd5"));
-    console.log('original2 dahsboard is ',orig_dashboad2.id);
     const orig_defaultFilters = orig_dashboad.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
       title: filter.title,
@@ -682,8 +682,9 @@ export async function POST(request: Request) {
       default_value: filter.default_value,
     })) || [];
 
+    // column name to dimension 
     const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
-    // Create reverse map
+    // Create reverse map of nameto dimension map
     const dimensionToNameMap = Object.entries(nameToDimensionMap).reduce((acc, [name, dimension]) => {
       acc[dimension] = name;
       return acc;
@@ -692,7 +693,7 @@ export async function POST(request: Request) {
     // Handle chat input if present
     let parsedParams = {};
     if (chatStatus && chatInput) {
-      parsedParams = parseNaturalLanguageQuery(chatInput);
+      parsedParams = parseNaturalLanguageQuery(chatInput); // extract what user wants to say. like apply filters, or something like that
       console.log('parsedParams are ', parsedParams);
     }
 
