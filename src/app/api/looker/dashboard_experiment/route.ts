@@ -323,7 +323,6 @@ export class DashboardService {
     await this.ensureTileListeners(currentDashboardId, selectedFilterDimensions, filterNameMap);
   }
 
-  // this will return the default column and filter name map (filter dimension to name)
   async getDefaultColumnsAndFilterNameMap(dashboardId: string, tileTitle: string): Promise<{
     default_columns: string[];
     filterNameMap: Record<string, string>;
@@ -334,7 +333,7 @@ export class DashboardService {
     // console.log('original query is ',originalQuery);
 
     const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-    // console.log('listens are ', listens);
+    console.log('listens are ', listens);
     const filterNameMap: Record<string, string> = {};
     listens.forEach(({ field, dashboard_filter_name }: any) => {
       if (field && dashboard_filter_name) filterNameMap[field] = dashboard_filter_name;
@@ -347,122 +346,136 @@ export class DashboardService {
     };
   }
 
+  
   // Enhanced getFilterValues method with fixed filters applied
-async getFilterValues(dimensions: string[], selectedMeasure: string) {
-  const model = "supply_chain";
-  const view = "all_pos_v1";
 
-  // Common filters to apply to every query (only for open po dashboard)
-  const baseFilters = {
-    "base_explore.open_po": "Yes",
-    "base_explore.po_status": "DISPATCHED",
-    "base_explore.cancel_status": "A"
-  };
+  async getFilterValues(dimensions: string[], selectedMeasure: string) {
+    const model = "supply_chain";
+    const view = "all_pos_v1";
+    // Common filters to apply to every query
 
-  return await Promise.all(
-    dimensions.map(async (dimension) => {
-      if (!dimension) return { dimension, values: [] };
+    const baseFilters = {
+      "base_explore.open_po": "Yes",
+      "base_explore.po_status": "DISPATCHED",
+      "base_explore.cancel_status": "A"
 
-      const isDateField =
-        dimension.toLowerCase().includes("date") ||
-        dimension.toLowerCase().includes("time") ||
-        dimension === "base_explore.po_date";
+    };
+  
+    return await Promise.all(
+      dimensions.map(async (dimension) => {
+        if (!dimension) return { dimension, values: [] };
+  
+        const isDateField =
+          dimension.toLowerCase().includes("date") ||
+          dimension.toLowerCase().includes("time") ||
+          dimension === "base_explore.po_date";
+  
+        if (isDateField) {
+          const relativeDateOptions = [
+            "Last 1 month",
+            "Last 4 months",
+            "Last 1 year",
+            "Last 2 years",
+            "Last 5 years"
+          ];
+  
+          const valuesWithCounts = await Promise.all(
 
-      if (isDateField) {
-        const relativeDateOptions = [
-          "Last 1 month",
-          "Last 4 months",
-          "Last 1 year",
-          "Last 2 years",
-          "Last 5 years"
-        ];
+            relativeDateOptions.map(async (relativeDate) => {
+              try {
+                const dateRange = getDateRangeForQuery(relativeDate);
+                const query = await this.sdk.ok(
 
-        const valuesWithCounts = await Promise.all(
-          relativeDateOptions.map(async (relativeDate) => {
-            try {
-              const dateRange = getDateRangeForQuery(relativeDate);
+                  this.sdk.create_query({
+                    model,
+                    view,
+                    fields: ["count_distinct(base_explore.po_id)", selectedMeasure],
+                    filters: {
+                      ...baseFilters,
+                      [dimension]: dateRange
+                    },
+                    limit: "1"
+                  })
+                );
+  
+                const queryResult = await this.sdk.ok(
+                  this.sdk.run_query({
+                    query_id: query.id,
+                    result_format: "json"
+                  })
+                );
+  
+                const parsedResult = Array.isArray(queryResult) ? queryResult : [];
 
-              const query = await this.sdk.ok(
-                this.sdk.create_query({
-                  model,
-                  view,
-                  fields: ["count_distinct(base_explore.po_id)", selectedMeasure],
-                  filters: {
-                    ...baseFilters,
-                    [dimension]: dateRange
-                  },
-                  limit: "1"
-                })
-              );
+                const count =
+                  parsedResult.length > 0
+                    ? Number(parsedResult[0][selectedMeasure]) || 0
+                    : 0;
+                return `${relativeDate} (${count})`;
 
-              const queryResult = await this.sdk.ok(
-                this.sdk.run_query({
-                  query_id: query.id,
-                  result_format: "json"
-                })
-              );
+              } catch (error) {
+                console.error(`Error fetching count for ${relativeDate}:`, error);
+                return `${relativeDate} (0)`;
+              }
+            })
+          );
+  
+          return {
+            dimension,
+            values: valuesWithCounts
+          };
 
-              const parsedResult = Array.isArray(queryResult) ? queryResult : [];
-              const count =
-                parsedResult.length > 0
-                  ? Number(parsedResult[0][selectedMeasure]) || 0
-                  : 0;
+        }
+  
+        try {
+          const query = await this.sdk.ok(
+            this.sdk.create_query({
+              model,
+              view,
+              fields: [dimension, selectedMeasure],
+              filters: baseFilters,
+              sorts: [`${selectedMeasure} desc`],
+              limit: "7"
+            })
+          );
+  
+          const queryResult = await this.sdk.ok(
+            this.sdk.run_query({
+              query_id: query.id,
+              result_format: "json"
+            })
 
-              return `${relativeDate} (${count})`;
-            } catch (error) {
-              console.error(`Error fetching count for ${relativeDate}:`, error);
-              return `${relativeDate} (0)`;
-            }
-          })
-        );
+          );
+  
+          const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+  
+          const allValues = parsedValues
+            .map((row: Record<string, any>) => ({
+              value: String(row[dimension]),
+              count: Number(row[selectedMeasure]) || 0
 
-        return {
-          dimension,
-          values: valuesWithCounts
-        };
-      }
+            }))
 
-      try {
-        const query = await this.sdk.ok(
-          this.sdk.create_query({
-            model,
-            view,
-            fields: [dimension, selectedMeasure],
-            filters: baseFilters,
-            sorts: [`${selectedMeasure} desc`],
-            limit: "7"
-          })
-        );
+            .filter(({ value }) => value !== null && value !== undefined);
+          const formattedValues = allValues.map(
+            ({ value, count }) => `${value} (${count})`
+          );
 
-        const queryResult = await this.sdk.ok(
-          this.sdk.run_query({
-            query_id: query.id,
-            result_format: "json"
-          })
-        );
+          return { dimension, values: formattedValues };
+        } catch (error) {
+          console.error(`Error fetching values for ${dimension}:`, error);
+          return { dimension, values: [] };
 
-        const parsedValues = Array.isArray(queryResult) ? queryResult : [];
+        }
 
-        const allValues = parsedValues
-          .map((row: Record<string, any>) => ({
-            value: String(row[dimension]),
-            count: Number(row[selectedMeasure]) || 0
-          }))
-          .filter(({ value }) => value !== null && value !== undefined);
+      })
 
-        const formattedValues = allValues.map(
-          ({ value, count }) => `${value} (${count})`
-        );
-        return { dimension, values: formattedValues };
-      } catch (error) {
-        console.error(`Error fetching values for ${dimension}:`, error);
-        return { dimension, values: [] };
-      }
-    })
-  );
-}
+    );
 
-  // it first copy the current dashboard and then update its given name
+  }
+
+ 
+
   async saveDashboardCopy(currentDashboardId: string, folderId: string, customName: string): Promise<string> {
     const existingDashboards = await this.sdk.ok(
       this.sdk.search_dashboards({ title: customName, folder_id: folderId })
@@ -636,14 +649,14 @@ export async function POST(request: Request) {
     console.log('request url is ', request.url);
     console.log('Received Query Params:', Object.fromEntries(searchParams.entries()));
     const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
-    const originalDashboardId = "221"; //"209";
+    const originalDashboardId = "221";
     let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
-    const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true"; // this will update the dashboard -> for save, save as, save default bottons
-    const dashboardSavedStatus = searchParams.get("dashboard_save") === "true"; // for save as button. (first save the current dashboard copy and then update the copy)
+    const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
+    const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
     const switchDashboardStatus = searchParams.get("switch_dashboard") === "true";
-    const saveWorkStatus = searchParams.get("save_work_status") === "true"; // it is used in previous version. It's function is to save the existing work, before switch dashboard. Not used now
-    const chatStatus = searchParams.get("chat_status") === "true"; // if true, then it means, user in chat mode in left pannel
-    const chatInput = searchParams.get("chat_input") || ""; // input from the user through chat mode
+    const saveWorkStatus = searchParams.get("save_work_status") === "true";
+    const chatStatus = searchParams.get("chat_status") === "true";
+    const chatInput = searchParams.get("chat_input") || "";
     console.log('chat status ', chatStatus, ' chat input ', chatInput);
     console.log(
       'dashboardUpdateStatus is ',
@@ -655,9 +668,9 @@ export async function POST(request: Request) {
       ' saveWorkStatus ',
       saveWorkStatus
     );
-    const selectedDashboardId = searchParams.get("selected_dashboard_id"); // user select this dashboard id, this means, he wants to switch to this dashboard
+    const selectedDashboardId = searchParams.get("selected_dashboard_id");
     let filtersFromRequest = Object.fromEntries(searchParams.entries());
-    const targetFolderId = "30"; // folder id of my user folder
+    const targetFolderId = "30";
     const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
     console.log('selectedFilter dimensions are ', selectedFilterDimensions);
 
@@ -682,9 +695,8 @@ export async function POST(request: Request) {
       default_value: filter.default_value,
     })) || [];
 
-    // column name to dimension 
     const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
-    // Create reverse map of nameto dimension map
+    // Create reverse map
     const dimensionToNameMap = Object.entries(nameToDimensionMap).reduce((acc, [name, dimension]) => {
       acc[dimension] = name;
       return acc;
@@ -693,7 +705,7 @@ export async function POST(request: Request) {
     // Handle chat input if present
     let parsedParams = {};
     if (chatStatus && chatInput) {
-      parsedParams = parseNaturalLanguageQuery(chatInput); // extract what user wants to say. like apply filters, or something like that
+      parsedParams = parseNaturalLanguageQuery(chatInput);
       console.log('parsedParams are ', parsedParams);
     }
 
