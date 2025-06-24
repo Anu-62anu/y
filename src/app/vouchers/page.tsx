@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useEffect, useState, useRef } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
-import './voucher.css';
 
 // Icon for drag handle
 const DragHandleIcon = () => (
@@ -59,7 +58,7 @@ export default function PurchaseOrderDashboard() {
   const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
   const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.count");
   const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
-  const [currentDashboardId, setCurrentDashboardId] = useState<string | null>(null);
+  const [currentDashboardId, setSelectedId] = useState<string | null>(null);
   const [isColumnSelectionExpanded, setIsColumnSelectionExpanded] = useState<boolean>(false);
   const [isFilterColumnSelectionExpanded, setIsFilterColumnSelectionExpanded] = useState<boolean>(false);
   const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
@@ -193,7 +192,7 @@ export default function PurchaseOrderDashboard() {
           setDateFilterCounts(data.date_filter_counts);
         }
         if (data.dashboardId) {
-          setCurrentDashboardId(data.dashboardId);
+          setSelectedId(data.dashboardId);
         }
 
         if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
@@ -400,32 +399,30 @@ export default function PurchaseOrderDashboard() {
   // Chat Panel Component
   const ChatPanel = () => {
     return (
-      <div className="chat-panel">
-        <h3 className="chat-title">Chat</h3>
-        <form onSubmit={handleChatSubmit} className="chat-form">
+      <div className="mb-4">
+        <h3 className="text-base font-semibold mb-2">Chat</h3>
+        <form onSubmit={handleChatSubmit} className="flex gap-2 mb-2">
           <input
             ref={chatInputRef}
             type="text"
             placeholder="e.g. Show vouchers from last year"
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            className="chat-input"
+            className="flex-1 p-1 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             autoFocus
           />
-          <button type="submit" className="chat-send-btn">
+          <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700">
             Send
           </button>
         </form>
-        <div className="chat-history-box">
+        <div className="max-h-60 overflow-y-auto border border-gray-200 p-2 rounded-md bg-gray-50">
           {chatHistory.length === 0 ? (
-            <p className="chat-placeholder">Type a question above...</p>
+            <p className="text-xs text-gray-500">Type a question above...</p>
           ) : (
             chatHistory.map((msg, idx) => (
               <div
                 key={idx}
-                className={`chat-message ${
-                  msg.role === 'user' ? 'chat-user' : 'chat-assistant'
-                }`}
+                className={`mb-2 p-2 rounded-md ${msg.role === 'user' ? 'bg-blue-100' : 'bg-gray-200'}`}
               >
                 <strong>{msg.role === 'user' ? 'You' : 'Assistant'}:</strong> {msg.content}
               </div>
@@ -437,11 +434,11 @@ export default function PurchaseOrderDashboard() {
   };
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-gray-100 p-6">
       {/* Header */}
-      <div className="header-container">
-        <h1 className="header-title">Northwell Syntrelis</h1>
-        <div className="header-actions">
+      <div className="flex justify-between items-center p-3 bg-white border-b border-gray-200 flex-wrap gap-2">
+        <h1 className="text-2xl font-bold text-gray-800 flex-shrink-0">Northwell Syntrelis</h1>
+        <div className="flex items-center gap-2 flex-wrap">
           {editMode && (
             <>
               <button
@@ -450,13 +447,13 @@ export default function PurchaseOrderDashboard() {
                   setLoadingMessage("Applying changes...");
                   fetchDashboard(true, false, false, false);
                 }}
-                className="button button-compact"
+                className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
               >
                 Save
               </button>
               <button
                 onClick={() => setShowSaveAsModal(true)}
-                className="button button-compact"
+                className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
               >
                 Save As
               </button>
@@ -464,15 +461,13 @@ export default function PurchaseOrderDashboard() {
           )}
           <button
             onClick={toggleEditMode}
-            className={`button button-compact ${
-              editMode ? "button-success" : "button-secondary"
-            }`}
+            className={`px-3 py-1 rounded-md text-sm ${editMode ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-gray-400 text-white hover:bg-gray-500'}`}
           >
             {editMode ? "View Mode" : "Edit Mode"}
           </button>
           <select
             id="dashboard-select"
-            className="filter-input filter-input-compact"
+            className="p-1 border border-gray-300 rounded-md text-sm min-w-[150px] max-w-[200px]"
             onChange={(e) => setSelectedDashboardId(e.target.value)}
             value={selectedDashboardId || currentDashboardId || ""}
           >
@@ -483,7 +478,7 @@ export default function PurchaseOrderDashboard() {
               </option>
             ))}
           </select>
-          <Link href="/" className="text-blue-500 hover:underline whitespace-nowrap">
+          <Link href="/" className="text-blue-500 hover:underline text-sm whitespace-nowrap">
             Back to Home
           </Link>
         </div>
@@ -491,23 +486,23 @@ export default function PurchaseOrderDashboard() {
 
       {/* Save As Modal */}
       {showSaveAsModal && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <h2 className="modal-header">Save Dashboard As</h2>
+        <div className="fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white p-6 rounded-lg shadow-lg w-96">
+            <h2 className="text-lg font-bold mb-4">Save Dashboard As</h2>
             <input
               type="text"
               placeholder="Enter dashboard title"
               value={newDashboardTitle}
               onChange={(e) => setNewDashboardTitle(e.target.value)}
-              className="filter-input"
+              className="w-full p-2 border border-gray-300 rounded-md mb-4"
             />
-            <div className="modal-footer">
+            <div className="flex justify-end gap-2">
               <button
                 onClick={() => {
                   setShowSaveAsModal(false);
                   setNewDashboardTitle("");
                 }}
-                className="button button-secondary"
+                className="px-4 py-2 bg-gray-400 text-white rounded-md hover:bg-gray-500"
               >
                 Cancel
               </button>
@@ -519,7 +514,7 @@ export default function PurchaseOrderDashboard() {
                     fetchDashboard(false, true, false, false);
                   }
                 }}
-                className="button"
+                className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
                 disabled={!newDashboardTitle.trim()}
               >
                 Save
@@ -530,12 +525,12 @@ export default function PurchaseOrderDashboard() {
       )}
 
       {/* Main Content */}
-      <div className="main-content">
+      <div className="bg-white rounded-lg border border-gray-200 p-4 overflow-hidden h-[calc(100vh-120px)] shadow-sm">
         {/* Full Screen Loading Overlay */}
         {loading && (
-          <div className="loading-overlay">
-            <div className="loading-content">
-              <p className="loading-message">
+          <div className="fixed inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
+            <div className="bg-black p-6 rounded-lg">
+              <p className="text-lg font-semibold text-white">
                 {loadingMessage || "Loading dashboard..."}
               </p>
             </div>
@@ -546,15 +541,15 @@ export default function PurchaseOrderDashboard() {
           // Edit Mode - Full Width Panel
           <div className="w-full">
             {/* Measure Selector */}
-            <div className="filter-section">
-              <label className="filter-title">
+            <div className="mb-4">
+              <label className="text-sm font-semibold">
                 <span>Select Measure:</span>
                 <select
                   value={selectedMeasure}
                   onChange={(e) => setSelectedMeasure(e.target.value)}
-                  className="filter-input"
+                  className="w-full p-2 border border-gray-300 rounded-md mt-1"
                 >
-                  <option value="base_explore.count">Count</option>
+                  <option value="base_explore1.count">Count</option>
                   <option value="base_explore.total_amount">Total Amount</option>
                   <option value="base_explore.total_quantity">Total Quantity</option>
                   <option value="base_explore.total_voucher_line_amount_exclude_freight">Total Voucher Line Amount Exclude Freight</option>
@@ -563,15 +558,15 @@ export default function PurchaseOrderDashboard() {
             </div>
 
             {/* Column Selection with Drag-and-Drop */}
-            <div className="filter-section">
-              <h2 className="filter-title">Select Columns for Dashboard</h2>
+            <div className="mb-4">
+              <h2 className="text-sm font-semibold mb-2">Select Columns for Dashboard</h2>
               <DragDropContext onDragEnd={onDragEnd}>
                 <Droppable droppableId="columns">
                   {(provided) => (
                     <div
                       {...provided.droppableProps}
                       ref={provided.innerRef}
-                      className="drag-drop-container"
+                      className="max-h-60 overflow-y-auto border border-gray-200 rounded-md p-2"
                     >
                       {columnOrder.map((column, index) => (
                         <Draggable key={column} draggableId={column} index={index}>
@@ -579,14 +574,12 @@ export default function PurchaseOrderDashboard() {
                             <div
                               ref={provided.innerRef}
                               {...provided.draggableProps}
-                              className={`draggable-item ${
-                                snapshot.isDragging ? "draggable-item-dragging" : ""
-                              }`}
+                              className={`flex items-center gap-2 p-1 rounded ${snapshot.isDragging ? 'bg-blue-100' : 'hover:bg-gray-100'}`}
                             >
-                              <div {...provided.dragHandleProps} className="drag-handle">
+                              <div {...provided.dragHandleProps} className="cursor-move text-gray-600 hover:text-gray-800">
                                 <DragHandleIcon />
                               </div>
-                              <label className="filter-value-item w-full">
+                              <label className="flex items-center w-full">
                                 <input
                                   type="checkbox"
                                   checked={selectedColumns.includes(column)}
@@ -599,7 +592,7 @@ export default function PurchaseOrderDashboard() {
                                   }}
                                   className="w-4 h-4"
                                 />
-                                <span>{column}</span>
+                                <span className="ml-2">{column}</span>
                               </label>
                             </div>
                           )}
@@ -613,15 +606,15 @@ export default function PurchaseOrderDashboard() {
             </div>
 
             {/* Filter Column Selection */}
-            <div className="filter-section">
-              <h2 className="filter-title">Select Columns for Filters</h2>
+            <div className="mb-4">
+              <h2 className="text-sm font-semibold mb-2">Select Columns for Filters</h2>
               <DragDropContext onDragEnd={onFilterDragEnd}>
                 <Droppable droppableId="filter-columns">
                   {(provided) => (
                     <div
                       {...provided.droppableProps}
                       ref={provided.innerRef}
-                      className="drag-drop-container"
+                      className="max-h-60 overflow-y-auto border border-gray-200 rounded-md p-2"
                     >
                       {filterColumnOrder.map((column, index) => (
                         <Draggable key={column} draggableId={column} index={index}>
@@ -629,21 +622,19 @@ export default function PurchaseOrderDashboard() {
                             <div
                               ref={provided.innerRef}
                               {...provided.draggableProps}
-                              className={`draggable-item ${
-                                snapshot.isDragging ? "draggable-item-dragging" : ""
-                              }`}
+                              className={`flex items-center gap-2 p-1 rounded ${snapshot.isDragging ? 'bg-blue-100' : 'hover:bg-gray-100'}`}
                             >
-                              <div {...provided.dragHandleProps} className="drag-handle">
+                              <div {...provided.dragHandleProps} className="cursor-move text-gray-600 hover:text-gray-800">
                                 <DragHandleIcon />
                               </div>
-                              <label className="filter-value-item w-full">
+                              <label className="flex items-center w-full">
                                 <input
                                   type="checkbox"
                                   checked={selectedFilterColumns.includes(column)}
                                   onChange={(e) => toggleFilterColumn(column, e.target.checked)}
                                   className="w-4 h-4"
                                 />
-                                <span>{column}</span>
+                                <span className="ml-2">{column}</span>
                               </label>
                             </div>
                           )}
@@ -658,29 +649,23 @@ export default function PurchaseOrderDashboard() {
           </div>
         ) : (
           // View Mode - Two Panels
-          <div className="panel-container">
+          <div className="flex gap-4 h-full w-full">
             {/* Left Panel (Filters or Chat) */}
-            <div className="left-panel">
+            <div className="w-[30%] overflow-y-auto pr-2">
               {/* Toggle Buttons */}
-              <div className="filter-section">
-                <div className="filter-header">
-                  <h3 className="filter-title">
-                    {showChat ? "Chat" : "Applied Filters Summary"}
-                  </h3>
-                  <div className="flex space-x-2">
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-sm font-semibold">{showChat ? "Chat" : "Applied Filters Summary"}</h3>
+                  <div className="flex gap-2">
                     <button
                       onClick={() => toggleView("filters")}
-                      className={`button button-small ${
-                        !showChat ? "button-primary" : "button-secondary"
-                      }`}
+                      className={`px-2 py-1 text-xs rounded ${!showChat ? 'bg-blue-600 text-white' : 'bg-gray-400 text-white hover:bg-gray-500'}`}
                     >
                       Filters
                     </button>
                     <button
                       onClick={() => toggleView("chat")}
-                      className={`button button-small ${
-                        showChat ? "button-primary" : "button-secondary"
-                      }`}
+                      className={`px-2 py-1 text-xs rounded ${showChat ? 'bg-blue-600 text-white' : 'bg-gray-400 text-white hover:bg-gray-500'}`}
                     >
                       Chat
                     </button>
@@ -692,10 +677,10 @@ export default function PurchaseOrderDashboard() {
                 ) : (
                   <>
                     {filterSummary.length > 0 ? (
-                      <div className="summary-container">
+                      <div className="text-sm text-gray-600 p-2 border border-gray-200 rounded-md">
                         {filterSummary.map((item, index) => (
-                          <div key={index} className="summary-item">
-                            <span className="summary-label">{item.title}:</span> {item.value}
+                          <div key={index} className="mb-2">
+                            <span className="font-medium">{item.title}:</span> {item.value}
                           </div>
                         ))}
                       </div>
@@ -710,14 +695,14 @@ export default function PurchaseOrderDashboard() {
               {!showChat && (
                 <>
                   {/* Buttons - Apply Filters and Save Default */}
-                  <div className="flex space-x-2 mb-4">
+                  <div className="flex gap-2 mb-4">
                     <button
                       onClick={() => {
                         setRightPanelLoading(true);
                         setLoadingMessage("Applying filters");
                         fetchDashboard(false, false, false, true);
                       }}
-                      className="button w-full"
+                      className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
                     >
                       Apply Filters
                     </button>
@@ -727,7 +712,7 @@ export default function PurchaseOrderDashboard() {
                         setLoadingMessage("Saving default filters");
                         fetchDashboard(true, false, false, false);
                       }}
-                      className="button w-full"
+                      className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
                     >
                       Save Default
                     </button>
@@ -743,14 +728,14 @@ export default function PurchaseOrderDashboard() {
                         const isPODate = isPODateFilter(filter.name, filter.dimension);
                         
                         return (
-                          <div key={filter.name} className="filter-section">
-                            <label className="filter-title">
+                          <div key={filter.name} className="mb-4">
+                            <label className="text-sm font-semibold">
                               <span>{filter.title}</span>
                               
                               {/* Show slider for PO Date filter */}
                               {isPODate && (
-                                <div className="slider-container">
-                                  <div className="slider-header">
+                                <div className="mt-3 mb-3">
+                                  <div className="flex items-center justify-between text-xs text-gray-600 mb-2">
                                     <span>1 month</span>
                                     <span className="font-medium">Selected: {relativeDateOptions[poDateSliderValue]}</span>
                                     <span>5 years</span>
@@ -762,12 +747,12 @@ export default function PurchaseOrderDashboard() {
                                     step="1"
                                     value={poDateSliderValue}
                                     onChange={(e) => handlePODateSliderChange(filter.name, Number(e.target.value))}
-                                    className="slider"
+                                    className="w-full h-2 bg-gray-200 rounded appearance-none cursor-pointer"
                                     style={{
                                       background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${(poDateSliderValue / 4) * 100}%, #d1d5db ${(poDateSliderValue / 4) * 100}%, #d1d5db 100%)`
                                     }}
                                   />
-                                  <div className="slider-labels">
+                                  <div className="flex justify-between text-xs text-gray-500 mt-1">
                                     <span>1M</span>
                                     <span>4M</span>
                                     <span>1Y</span>
@@ -778,13 +763,13 @@ export default function PurchaseOrderDashboard() {
                               )}
                               
                               {!isDateField && (
-                                <div className="flex items-center space-x-2">
+                                <div className="flex items-center gap-2 mt-1">
                                   <input
                                     type={filter.type === "field_filter" ? "text" : "date"}
                                     placeholder={`Search ${filter.title}`}
                                     value={searchInputs[filter.name] || ""}
                                     onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
-                                    className="filter-input"
+                                    className="w-full p-2 border border-gray-300 rounded-md"
                                   />
                                   {selectedValues.length > 0 && (
                                     <button
@@ -798,7 +783,7 @@ export default function PurchaseOrderDashboard() {
                                           [filter.name]: "",
                                         }));
                                       }}
-                                      className="button button-small button-danger"
+                                      className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 text-xs"
                                     >
                                       Clear
                                     </button>
@@ -821,19 +806,19 @@ export default function PurchaseOrderDashboard() {
                                         setPoDateSliderValue(2);
                                       }
                                     }}
-                                    className="button button-small button-danger"
+                                    className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 text-xs"
                                   >
                                     Clear
                                   </button>
                                 </div>
                               )}
                             </label>
-                            <div className="summary-item">
+                            <div className="text-sm mt-1">
                               Selected: {getDisplayValueForDateFilter(filter.name, filters[filter.name] || "None")}
                             </div>
                             
                             {/* Show radio buttons for PO Date (alongside slider) or normal checkboxes for other filters */}
-                            <div className="filter-values">
+                            <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2 mt-1">
                               {filter.values.length > 0 ? (
                                 filter.values
                                   .filter((value: string) => {
@@ -845,7 +830,7 @@ export default function PurchaseOrderDashboard() {
                                     const inputType = isDateField && isRelativeDateOption(trimmedValue) ? "radio" : "checkbox";
                                     
                                     return (
-                                      <label key={index} className="filter-value-item">
+                                      <label key={index} className="flex items-center gap-2 mb-1">
                                         <input
                                           type={inputType}
                                           name={isDateField ? `date-${filter.name}` : undefined}
@@ -877,22 +862,22 @@ export default function PurchaseOrderDashboard() {
             </div>
 
             {/* Right Panel (Dashboard) */}
-            <div className="right-panel">
+            <div className="w-[70%] overflow-y-auto relative">
               {rightPanelLoading && (
-                <div className="loading-overlay">
-                  <div className="loading-content">
-                    <p className="loading-message">
+                <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
+                  <div className="bg-black p-6 rounded-lg">
+                    <p className="text-lg font-semibold text-white">
                       {loadingMessage || "Loading dashboard..."}
                     </p>
                   </div>
                 </div>
               )}
-              {error && <p style={{ color: "red" }}>{error}</p>}
+              {error && <p className="text-red-500">{error}</p>}
               {lookerDashboardUrl && (
                 <iframe
                   src={lookerDashboardUrl}
                   title="Looker Dashboard"
-                  className="dashboard-iframe"
+                  className="w-full h-[800px] border-0"
                   frameBorder="0"
                   allowFullScreen
                 />
