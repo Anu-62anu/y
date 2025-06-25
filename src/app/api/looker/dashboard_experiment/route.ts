@@ -124,7 +124,7 @@ Respond in strict JSON only, with no explanations or markdown, like this:
 `;
  
   try {
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-pro" });
  
     const result = await model.generateContent(prompt);
     let response = result.response.text().trim();
@@ -663,7 +663,7 @@ ${tilesWithResults
 `;
  
   try {
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-pro' });
     const result = await model.generateContent(userPrompt);
     const summary = result.response.text() || 'No summary generated.';
     return summary;
