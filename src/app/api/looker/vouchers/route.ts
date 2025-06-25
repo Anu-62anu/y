@@ -101,7 +101,18 @@ Your job is to extract:
 
 Available Column Mappings:
 ${Object.entries(nameToDimensionMap)
-  .map(([title, dimension]) => `${title} → ${dimension}`)
+  .map(([title, dimension]) => {
+    if (title === 'Dept ID/Descr') {
+      return `${title} → ${dimension} Always use "Dept ID/Descr" when the user mentions "department", "dept", "departement", "deprt", or similar variants `;
+    } else if (title === 'department_info.dept_description') {
+      return `${title} → ${dimension} (DO NOT USE this unless explicitly asked for "department_info.department description" and not related to filtering)`;
+    } 
+    else if (title === 'Voucher ID') {
+      return `${title} → ${dimension} use when voucher and id both given together or similar variants)`;
+    }else {
+      return `${title} → ${dimension}`;
+    }
+  })
   .join("\n")}
 
 User Query: "${query}"
@@ -784,6 +795,7 @@ export async function POST(request: Request){
     );
   }
  
+  // console.log('nametodimenion is ',nameToDimensionMap);
   console.log('********_______________________________________***************');
   console.log('now filter values part');
  
@@ -927,12 +939,17 @@ export async function POST(request: Request){
   console.log('Final filters applied:', finalFilters);
 
   const filterParamsMap: Record<string, string> = {};
-  for (const [dimension, value] of Object.entries(finalFilters)) {
-    const filterName = dimensionToNameMap[dimension] || dimension; // Use filter name or fallback to dimension
-    if (value) {
-      filterParamsMap[filterName] = value;
+    for (const [dimension, value] of Object.entries(finalFilters)) {
+      const filterName = dimensionToNameMap[dimension] || dimension;
+      if (value) {
+        if (chatStatus && dimension === 'base_explore.dept_id_descr') {
+          // Apply "contains" filter for base_explore.dept_id_descr when from chat
+          filterParamsMap[filterName] = `%${value}%`;
+        } else {
+          filterParamsMap[filterName] = value;
+        }
+      }
     }
-  }
 
   const filterParams = Object.keys(filterParamsMap).length > 0
     ? `${new URLSearchParams(filterParamsMap).toString().replace(/%2B/g, '+')}`
