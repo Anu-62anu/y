@@ -98,6 +98,7 @@ Your job is to extract:
 - Whether the user wants to apply filters (determine from context, including synonyms like "show", "view", "filter", "apply", "list", "find", "display", etc.)
 - Which column/dimension they're referring to (handle misspellings by matching to the closest available column name)
 - What value should be applied as a filter
+- Process the input as a cumulative sequence of instructions. Combine all filter requests into a single set of filters.
 
 Available Column Mappings:
 ${Object.entries(nameToDimensionMap)
@@ -387,7 +388,7 @@ export class DashboardService {
     // console.log('original query is ',originalQuery);
  
     const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-    console.log('listens are ', listens);
+    // console.log('listens are ', listens);
     const filterNameMap: Record<string, string> = {};
     listens.forEach(({ field, dashboard_filter_name }: any) => {
       if (field && dashboard_filter_name) filterNameMap[field] = dashboard_filter_name;
@@ -598,7 +599,7 @@ async function generateDashboardSummary(
     try {
       const originalQuery = await sdk.ok(sdk.query(tile.query_id));
  
-      console.log('original filters are ', originalQuery.filters);
+      // console.log('original filters are ', originalQuery.filters);
  
       // Create new query with filters applied
       const newQuery = await sdk.ok(
@@ -964,7 +965,7 @@ export async function POST(request: Request){
   const dashboardListForUI = dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
 
   // Generate AI Summary
-  const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
+  const summary = ""; // await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
   // console.log('summary of current dashboard is ', summary);
 
   return NextResponse.json({
