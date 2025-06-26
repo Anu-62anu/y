@@ -8,6 +8,18 @@ const DragHandleIcon = () => (
   <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
 );
 
+// Update/added the EditIcon component definition
+const EditIcon = ({ onClick }: { onClick: () => void }) => (
+  <span className="cursor-pointer text-blue-500 hover:text-blue-700 ml-2" onClick={onClick}>✎</span>
+);
+
+// Update/added the type definition for chatHistory
+interface ChatMessage {
+  role: string;
+  content: string;
+  editable?: boolean; // Make editable optional
+}
+
 // Helper function to check if a filter is a date field
 const isDateFilter = (filterName: string, dimension: string) => {
   return filterName.toLowerCase().includes('date') || 
@@ -74,10 +86,13 @@ export default function PurchaseOrderDashboard() {
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
   const [showChat, setShowChat] = useState<boolean>(false);
   const [chatInput, setChatInput] = useState<string>("");
-  const [chatHistory, setChatHistory] = useState<{ role: string; content: string }[]>([]);
+  // const [chatHistory, setChatHistory] = useState<{ role: string; content: string }[]>([]);
   const [poDateSliderValue, setPoDateSliderValue] = useState<number>(2); // default to "Last 1 year"
   const [dateFilterCounts, setDateFilterCounts] = useState<{ [key: string]: { [key: string]: number } }>({});
-  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null); // updated/added
+  const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh"); //updated/added
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]); // updated/added chat History
+ 
 
   // Define relative date options
   const relativeDateOptions = [
@@ -103,13 +118,14 @@ export default function PurchaseOrderDashboard() {
     }
   }, [defaultColumns]);
 
-  // Fetch dashboard data from backend
+  //updated/added Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
     switchDashboard: boolean = false,
     saveWorkStatus: boolean = false,
-    chatStatus: boolean = false
+    chatStatus: boolean = false,
+    chatInput: string = ""
   ) => {
     try {
       if (saveWorkStatus || (isUpdate && !isSave) || chatStatus) {
@@ -239,20 +255,22 @@ export default function PurchaseOrderDashboard() {
     }
   };
 
-  // Handle Chat Submit
+  // updated/added
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-
-    setChatHistory((prev) => [...prev, { role: "user", content: chatInput }]);
+  
+    let updatedChatHistory = [...chatHistory, { role: "user", content: chatInput, editable: true }];
+    setChatHistory(updatedChatHistory);
     setLoadingMessage("Processing...");
-
+  
     try {
-      await fetchDashboard(false, false, false, false, true);
-      setChatHistory((prev) => [
-        ...prev,
-        { role: "assistant", content: "Dashboard updated based on your query." },
-      ]);
+      const finalInput = chatMode === "cumulative" 
+        ? updatedChatHistory.filter(msg => msg.role === "user").map(msg => msg.content).join(" ") 
+        : chatInput;
+      // Send the finalInput directly to fetchDashboard
+      setChatInput(""); // Clear the input field after submission
+      await fetchDashboard(false, false, false, false, true, finalInput); // Pass finalInput as an argument
     } catch (err) {
       console.error("Error:", err);
       setChatHistory((prev) => [
@@ -261,9 +279,29 @@ export default function PurchaseOrderDashboard() {
       ]);
     } finally {
       setLoadingMessage(null);
-      setChatInput("");
       if (chatInputRef.current) chatInputRef.current.focus();
     }
+  };
+
+  // updated/added handleEditChat function for editing previous input
+  const handleEditChat = (index: number) => {
+    const editedMessage = chatHistory[index].content;
+    setChatInput(editedMessage);
+    // Use a slight delay to ensure the DOM is updated before focusing
+    setTimeout(() => {
+      if (chatInputRef.current) {
+        chatInputRef.current.focus();
+        chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length); // Cursor at the end
+      } else {
+        console.warn("chatInputRef is null, input cannot be focused.");
+      }
+    }, 0);
+  };
+
+  // updated/added handleEraseAll function to clear chat history
+  const handleEraseAll = () => {
+    setChatHistory([]);
+    setChatInput("");
   };
 
   // Initial fetch of the dashboard URL and default filters
@@ -396,42 +434,66 @@ export default function PurchaseOrderDashboard() {
       value: getDisplayValueForDateFilter(filter.name, filters[filter.name] || "None"),
     }));
 
-  // Chat Panel Component
-  const ChatPanel = () => {
-    return (
-      <div className="mb-4">
-        <h3 className="text-base font-semibold mb-2">Chat</h3>
-        <form onSubmit={handleChatSubmit} className="flex gap-2 mb-2">
-          <input
-            ref={chatInputRef}
-            type="text"
-            placeholder="e.g. Show vouchers from last year"
-            value={chatInput}
-            onChange={(e) => setChatInput(e.target.value)}
-            className="flex-1 p-1 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            autoFocus
-          />
-          <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700">
-            Send
-          </button>
-        </form>
-        <div className="max-h-60 overflow-y-auto border border-gray-200 p-2 rounded-md bg-gray-50">
-          {chatHistory.length === 0 ? (
-            <p className="text-xs text-gray-500">Type a question above...</p>
-          ) : (
-            chatHistory.map((msg, idx) => (
-              <div
-                key={idx}
-                className={`mb-2 p-2 rounded-md ${msg.role === 'user' ? 'bg-blue-100' : 'bg-gray-200'}`}
-              >
-                <strong>{msg.role === 'user' ? 'You' : 'Assistant'}:</strong> {msg.content}
-              </div>
-            ))
-          )}
-        </div>
+ // updated/added  In the ChatPanel component, keep the JSX as is
+const ChatPanel = () => {
+  return (
+    <div className="mb-4">
+      {/* <h3 className="text-base font-semibold mb-2">Chat</h3> */}
+      <div className="mb-2 flex items-center">
+        <label className="mr-2">Mode: </label>
+        <button
+          onClick={() => setChatMode("fresh")}
+          className={`px-2 py-1 rounded ${chatMode === "fresh" ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
+        >
+          Fresh
+        </button>
+        <button
+          onClick={() => setChatMode("cumulative")}
+          className={`px-2 py-1 rounded ml-2 ${chatMode === "cumulative" ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
+        >
+          Cumulative
+        </button>
+        <button
+          onClick={handleEraseAll}
+          className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 ml-2 text-xs"
+        >
+          Erase All
+        </button>
       </div>
-    );
-  };
+      <form onSubmit={handleChatSubmit} className="flex gap-2 mb-2">
+        <input
+          ref={chatInputRef}
+          type="text"
+          placeholder="e.g. Show result when invoice date is ..."
+          value={chatInput}
+          onChange={(e) => setChatInput(e.target.value)}
+          className="flex-1 p-1 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+          autoFocus
+        />
+        <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+          Send
+        </button>
+      </form>
+      <div className="max-h-60 overflow-y-auto border border-gray-200 p-2 rounded-md bg-gray-50">
+        {chatHistory.length === 0 ? (
+          <p className="text-xs text-gray-500">Type a question above...</p>
+        ) : (
+          chatHistory.map((msg, idx) => (
+            <div
+              key={idx}
+              className={`mb-2 p-2 rounded-md ${msg.role === 'user' ? 'bg-blue-100' : 'bg-gray-200'}`}
+            >
+              <strong>{msg.role === 'user' ? 'You' : 'Assistant'}:</strong> {msg.content}
+              {msg.editable && (
+                <EditIcon onClick={() => handleEditChat(idx)} />
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
 
   return (
     <div className="min-h-screen bg-gray-100 p-6">
