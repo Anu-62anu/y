@@ -284,7 +284,7 @@ export default function PurchaseOrderDashboard() {
 
       let updatedValues: string[];
       if (isDateField && isRangeMode) {
-        // In range mode, allow only one range selection
+        // In range mode, allow only one selection (radio button behavior)
         updatedValues = isChecked ? [value] : [];
       } else {
         // For most frequent dates or non-date fields, toggle selection
@@ -808,12 +808,13 @@ export default function PurchaseOrderDashboard() {
                                             return (
                                               <label key={rangeOption} className="flex items-center space-x-2 mb-1">
                                                 <input
-                                                  type="checkbox"
+                                                  type="radio" // Changed to radio button for range mode
+                                                  name={`date-range-${filter.name}`} // Unique name for radio group
                                                   checked={selectedValues.includes(rangeOption)}
                                                   onChange={(e) =>
                                                     handleFilterValueChange(filter.name, rangeOption, e.target.checked)
                                                   }
-                                                  className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                                  className="w-4 h-4 border-gray-300 rounded-full focus:ring-blue-500"
                                                   disabled={!isRangeMode}
                                                 />
                                                 <span>
@@ -865,11 +866,9 @@ export default function PurchaseOrderDashboard() {
             {/* Right Panel (Dashboard) */}
             <div className="w-[70%] overflow-y-auto relative">
               {rightPanelLoading && (
-                <div className="absolute inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+                <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
                   <div className="bg-white p-6 rounded-lg shadow-lg">
-                    <p className="text-lg font-semibold text-gray-700">
-                      {loadingMessage || "Loading dashboard..."}
-                    </p>
+                    <p className="text-lg font-semibold text-black">{loadingMessage || "Loading dashboard..."}</p>
                   </div>
                 </div>
               )}
