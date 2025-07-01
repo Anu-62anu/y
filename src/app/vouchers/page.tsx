@@ -284,7 +284,7 @@ export default function PurchaseOrderDashboard() {
 
       let updatedValues: string[];
       if (isDateField && isRangeMode) {
-        // In range mode, allow only one selection (radio button behavior)
+        // In range mode, allow only one selection (radio or slider)
         updatedValues = isChecked ? [value] : [];
       } else {
         // For most frequent dates or non-date fields, toggle selection
@@ -300,6 +300,25 @@ export default function PurchaseOrderDashboard() {
       }));
       return updatedFilterValues;
     });
+  };
+
+  // Handle slider change for date range mode
+  const handleSliderChange = (filterName: string, value: number) => {
+    const filter = defaultFilters.find((f) => f.name === filterName);
+    if (!filter || !dateRangeStatus[filter.dimension]) return;
+
+    const rangeOptions = [
+      "last 1 month",
+      "last 4 months",
+      "last 1 year",
+      "last 2 years",
+      "last 5 years",
+    ];
+    const thresholds = [0, 20, 40, 60, 80, 100]; // Corresponding to the slider positions
+    const selectedIndex = Math.floor(value / 20); // Nearest previous value based on slider position
+    const selectedRange = rangeOptions[Math.min(selectedIndex, rangeOptions.length - 1)];
+
+    handleFilterValueChange(filterName, selectedRange, true);
   };
 
   // Handle search input changes
@@ -743,13 +762,15 @@ export default function PurchaseOrderDashboard() {
                                   )}
                                 </label>
                                 <div className="flex items-center space-x-2">
-                                  <input
-                                    type="text"
-                                    placeholder={`Enter ${filter.title}`}
-                                    value={searchInputs[filter.name] || ""}
-                                    onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
-                                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-                                  />
+                                  {!isRangeMode && isDateField && (
+                                    <input
+                                      type="text"
+                                      placeholder={`Enter ${filter.title}`}
+                                      value={searchInputs[filter.name] || ""}
+                                      onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
+                                      className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+                                    />
+                                  )}
                                   {selectedValues.length > 0 && (
                                     <button
                                       onClick={() => {
@@ -803,19 +824,34 @@ export default function PurchaseOrderDashboard() {
                                       )}
                                       {isRangeMode && (
                                         <div>
+                                          <input
+                                            type="range"
+                                            min="0"
+                                            max="100"
+                                            step="1"
+                                            defaultValue="0"
+                                            onChange={(e) => handleSliderChange(filter.name, parseInt(e.target.value))}
+                                            className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+                                          />
+                                          <div className="flex justify-between text-xs mt-1">
+                                            <span>1M</span>
+                                            <span>4M</span>
+                                            <span>1Y</span>
+                                            <span>2Y</span>
+                                            <span>5Y</span>
+                                          </div>
                                           {dateRangeOptions.map((rangeOption) => {
                                             const count = filterCounts[rangeOption] || 0;
                                             return (
                                               <label key={rangeOption} className="flex items-center space-x-2 mb-1">
                                                 <input
-                                                  type="radio" // Changed to radio button for range mode
-                                                  name={`date-range-${filter.name}`} // Unique name for radio group
+                                                  type="radio"
+                                                  name={`date-range-${filter.name}`}
                                                   checked={selectedValues.includes(rangeOption)}
                                                   onChange={(e) =>
                                                     handleFilterValueChange(filter.name, rangeOption, e.target.checked)
                                                   }
                                                   className="w-4 h-4 border-gray-300 rounded-full focus:ring-blue-500"
-                                                  disabled={!isRangeMode}
                                                 />
                                                 <span>
                                                   {rangeOption} ({count})
