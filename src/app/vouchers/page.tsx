@@ -8,56 +8,19 @@ const DragHandleIcon = () => (
   <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
 );
 
-// Update/added the EditIcon component definition
+// EditIcon component for chat editing
 const EditIcon = ({ onClick }: { onClick: () => void }) => (
-  <span className="cursor-pointer text-blue-500 hover:text-blue-700 ml-2" onClick={onClick}>✎</span>
+  <span className="cursor-pointer text-blue-500 hover:text-blue-700 ml-2" onClick={onClick}>
+    ✎
+  </span>
 );
 
-// Update/added the type definition for chatHistory
+// Type definition for chatHistory
 interface ChatMessage {
   role: string;
   content: string;
-  editable?: boolean; // Make editable optional
+  editable?: boolean;
 }
-
-// Helper function to check if a filter is a date field
-const isDateFilter = (filterName: string, dimension: string) => {
-  return filterName.toLowerCase().includes('date') || 
-         filterName.toLowerCase().includes('time') ||
-         dimension?.toLowerCase().includes('date') ||
-         dimension?.toLowerCase().includes('time');
-};
-
-// Helper function to check if a value is a relative date option
-const isRelativeDateOption = (value: string) => {
-  const relativeDateOptions = ['Last 1 month', 'Last 4 months', 'Last 1 year', 'Last 2 years', 'Last 5 years'];
-  return relativeDateOptions.includes(value);
-};
-
-// Check if filter is specifically PO Date
-const isPODateFilter = (filterName: string, dimension: string) => {
-  return filterName.toLowerCase().includes('po') && 
-         (filterName.toLowerCase().includes('date') || dimension?.toLowerCase().includes('date'));
-};
-
-// Helper function to extract count from value string
-const extractCountFromValue = (value: string) => {
-  const match = value.match(/\((\d{1,3}(?:,\d{3})*)\)$/);
-  return match ? match[1] : null;
-};
-
-// Helper function to get clean value without count
-const getCleanValue = (value: string) => {
-  return value.replace(/\s*\(\d{1,3}(?:,\d{3})*\)$/, '').trim();
-};
-
-// Helper function to format count for display
-const formatCountForDisplay = (count: number | string) => {
-  if (typeof count === 'string') {
-    return count;
-  }
-  return count.toLocaleString();
-};
 
 export default function PurchaseOrderDashboard() {
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
@@ -86,22 +49,10 @@ export default function PurchaseOrderDashboard() {
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
   const [showChat, setShowChat] = useState<boolean>(false);
   const [chatInput, setChatInput] = useState<string>("");
-  // const [chatHistory, setChatHistory] = useState<{ role: string; content: string }[]>([]);
-  const [poDateSliderValue, setPoDateSliderValue] = useState<number>(2); // default to "Last 1 year"
-  const [dateFilterCounts, setDateFilterCounts] = useState<{ [key: string]: { [key: string]: number } }>({});
-  const chatInputRef = useRef<HTMLInputElement | null>(null); // updated/added
-  const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh"); //updated/added
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]); // updated/added chat History
- 
-
-  // Define relative date options
-  const relativeDateOptions = [
-    'Last 1 month',
-    'Last 4 months', 
-    'Last 1 year',
-    'Last 2 years',
-    'Last 5 years'
-  ];
+  const [dateRangeStatus, setDateRangeStatus] = useState<{ [col: string]: boolean }>({});
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh");
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
@@ -118,7 +69,34 @@ export default function PurchaseOrderDashboard() {
     }
   }, [defaultColumns]);
 
-  //updated/added Fetch dashboard data from backend
+  // Initialize and preserve dateRangeStatus from defaultFilters
+  useEffect(() => {
+    if (defaultFilters.length > 0) {
+      const dateCols = defaultFilters
+        .filter((f: any) => f.title.toLowerCase().includes("date"))
+        .map((f: any) => f.dimension);
+      const initialStatus = dateCols.reduce((acc, col) => {
+        acc[col] = dateRangeStatus[col] || false; // Preserve existing state or default to false
+        return acc;
+      }, {} as { [col: string]: boolean });
+      setDateRangeStatus(initialStatus);
+    }
+  }, [defaultFilters]);
+
+  // Initial fetch of the dashboard URL and default filters
+  useEffect(() => {
+    fetchDashboard();
+  }, []);
+
+  // Trigger fetch when selectedDashboardId changes
+  useEffect(() => {
+    if (selectedDashboardId) {
+      setLoadingMessage("Dashboard is changing");
+      fetchDashboard(false, false, true, false);
+    }
+  }, [selectedDashboardId]);
+
+  // Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
@@ -134,6 +112,7 @@ export default function PurchaseOrderDashboard() {
         setLoading(true);
       }
       setError(null);
+
       const queryString = new URLSearchParams({
         measure: selectedMeasure,
         ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
@@ -148,7 +127,6 @@ export default function PurchaseOrderDashboard() {
         .forEach((col) => {
           queryString.append("columns", col);
         });
-
       selectedFilterColumns.forEach((dim) => {
         queryString.append("filterDimensions", dim);
       });
@@ -176,11 +154,9 @@ export default function PurchaseOrderDashboard() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-
       const data = await response.json();
 
       if (response.ok) {
-        // Handle chat status response
         if (chatStatus && data.parsedParams) {
           const parsed = data.parsedParams;
           if (parsed.columns) setSelectedColumns(parsed.columns);
@@ -205,17 +181,15 @@ export default function PurchaseOrderDashboard() {
         setLookerDashboardUrl(data.embedUrl);
         setDefaultFilters(data.filters || []);
         if (data.date_filter_counts) {
-          setDateFilterCounts(data.date_filter_counts);
+          // Note: date_filter_counts is deprecated; use counts from filters directly
         }
         if (data.dashboardId) {
           setSelectedId(data.dashboardId);
         }
-
         if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
           setDefaultColumns(data.default_columns);
           setSelectedColumns(data.default_columns);
         }
-
         if (switchDashboard) {
           setSelectedDashboardId(null);
           const initialFilters = data.filters.reduce((acc: any, f: any) => {
@@ -230,11 +204,9 @@ export default function PurchaseOrderDashboard() {
           setSearchInputs(initialSearchInputs);
           setSelectedFilterValues({});
         }
-
         if (data.dashboardList && Array.isArray(data.dashboardList)) {
           setDashboardOptions(data.dashboardList);
         }
-
         if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
           const initialSelected = data.filters.map((f: any) => f.dimension);
           setSelectedFilterColumns(initialSelected);
@@ -255,22 +227,21 @@ export default function PurchaseOrderDashboard() {
     }
   };
 
-  // updated/added
+  // Handle chat submission
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-  
+
     let updatedChatHistory = [...chatHistory, { role: "user", content: chatInput, editable: true }];
     setChatHistory(updatedChatHistory);
     setLoadingMessage("Processing...");
-  
+
     try {
-      const finalInput = chatMode === "cumulative" 
-        ? updatedChatHistory.filter(msg => msg.role === "user").map(msg => msg.content).join(" ") 
+      const finalInput = chatMode === "cumulative"
+        ? updatedChatHistory.filter((msg) => msg.role === "user").map((msg) => msg.content).join(" ")
         : chatInput;
-      // Send the finalInput directly to fetchDashboard
-      setChatInput(""); // Clear the input field after submission
-      await fetchDashboard(false, false, false, false, true, finalInput); // Pass finalInput as an argument
+      setChatInput("");
+      await fetchDashboard(false, false, false, false, true, finalInput);
     } catch (err) {
       console.error("Error:", err);
       setChatHistory((prev) => [
@@ -283,73 +254,52 @@ export default function PurchaseOrderDashboard() {
     }
   };
 
-  // updated/added handleEditChat function for editing previous input
+  // Handle editing previous chat input
   const handleEditChat = (index: number) => {
     const editedMessage = chatHistory[index].content;
     setChatInput(editedMessage);
-    // Use a slight delay to ensure the DOM is updated before focusing
     setTimeout(() => {
       if (chatInputRef.current) {
         chatInputRef.current.focus();
-        chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length); // Cursor at the end
+        chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length);
       } else {
         console.warn("chatInputRef is null, input cannot be focused.");
       }
     }, 0);
   };
 
-  // updated/added handleEraseAll function to clear chat history
+  // Handle clearing chat history
   const handleEraseAll = () => {
     setChatHistory([]);
     setChatInput("");
   };
 
-  // Initial fetch of the dashboard URL and default filters
-  useEffect(() => {
-    fetchDashboard();
-  }, []);
-
-  // Trigger fetch when selectedDashboardId changes
-  useEffect(() => {
-    if (selectedDashboardId) {
-      setLoadingMessage("Dashboard is changing");
-      fetchDashboard(false, false, true, false);
-    }
-  }, [selectedDashboardId]);
-
-  // Handle filter value change with date filter logic
+  // Handle filter value change
   const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
-    const filter = defaultFilters.find(f => f.name === filterName);
-    const isDateField = isDateFilter(filterName, filter?.dimension);
-    
     setSelectedFilterValues((prev) => {
       const currentValues = prev[filterName] || [];
+      const filter = defaultFilters.find((f) => f.name === filterName);
+      const isDateField = filter?.title.toLowerCase().includes("date");
+      const isRangeMode = dateRangeStatus[filter?.dimension || ""];
+
       let updatedValues: string[];
-      
-      if (isDateField && isRelativeDateOption(value)) {
+      if (isDateField && isRangeMode) {
+        // In range mode, allow only one range selection
         updatedValues = isChecked ? [value] : [];
       } else {
-        if (isChecked) {
-          updatedValues = [...currentValues, value];
-        } else {
-          updatedValues = currentValues.filter((v) => v !== value);
-        }
+        // For most frequent dates or non-date fields, toggle selection
+        updatedValues = isChecked
+          ? [...currentValues, value]
+          : currentValues.filter((v) => v !== value);
       }
-      
+
       const updatedFilterValues = { ...prev, [filterName]: updatedValues };
       setFilters((prevFilters) => ({
         ...prevFilters,
-        [filterName]: updatedValues.join(", "),
+        [filterName]: updatedValues.length > 0 ? updatedValues.join(", ") : "",
       }));
       return updatedFilterValues;
     });
-  };
-
-  // Handle PO Date slider change
-  const handlePODateSliderChange = (filterName: string, sliderIndex: number) => {
-    const value = relativeDateOptions[sliderIndex];
-    setPoDateSliderValue(sliderIndex);
-    handleFilterValueChange(filterName, value, true);
   };
 
   // Handle search input changes
@@ -372,22 +322,18 @@ export default function PurchaseOrderDashboard() {
   // Handle drag-and-drop reordering of columns
   const onDragEnd = (result: any) => {
     if (!result.destination) return;
-
     const reorderedColumns = Array.from(columnOrder);
     const [reorderedItem] = reorderedColumns.splice(result.source.index, 1);
     reorderedColumns.splice(result.destination.index, 0, reorderedItem);
-
     setColumnOrder(reorderedColumns);
   };
 
   // Handle drag-and-drop for filter columns
   const onFilterDragEnd = (result: any) => {
     if (!result.destination) return;
-
     const items = Array.from(filterColumnOrder);
     const [reorderedItem] = items.splice(result.source.index, 1);
     items.splice(result.destination.index, 0, reorderedItem);
-
     setFilterColumnOrder(items);
   };
 
@@ -404,96 +350,88 @@ export default function PurchaseOrderDashboard() {
     if (view === "chat" && chatInputRef.current) chatInputRef.current.focus();
   };
 
-  // Helper function to get display value for date filters
-  const getDisplayValueForDateFilter = (filterName: string, originalValue: string) => {
-    const cleanValue = getCleanValue(originalValue);
-    const isDateField = isDateFilter(filterName, defaultFilters.find(f => f.name === filterName)?.dimension);
-    const isPODate = isPODateFilter(filterName, defaultFilters.find(f => f.name === filterName)?.dimension);
-    
-    if (isDateField && isRelativeDateOption(cleanValue)) {
-      const filterCounts = dateFilterCounts[filterName];
-      if (filterCounts && filterCounts[cleanValue] !== undefined) {
-        const count = formatCountForDisplay(filterCounts[cleanValue]);
-        return `${cleanValue} (${count})`;
-      }
-      
-      const existingCount = extractCountFromValue(originalValue);
-      if (existingCount) {
-        return `${cleanValue} (${existingCount})`;
-      }
-    }
-    
-    return originalValue;
-  };
-
   // Compute filter summary for the left panel
   const filterSummary = defaultFilters
     .filter((filter) => selectedFilterColumns.includes(filter.dimension) && filters[filter.name])
     .map((filter) => ({
       title: filter.title,
-      value: getDisplayValueForDateFilter(filter.name, filters[filter.name] || "None"),
+      value: filters[filter.name] || "None",
     }));
 
- // updated/added  In the ChatPanel component, keep the JSX as is
-const ChatPanel = () => {
-  return (
-    <div className="mb-4">
-      {/* <h3 className="text-base font-semibold mb-2">Chat</h3> */}
-      <div className="mb-2 flex items-center">
-        <label className="mr-2">Mode: </label>
-        <button
-          onClick={() => setChatMode("fresh")}
-          className={`px-2 py-1 rounded ${chatMode === "fresh" ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
-        >
-          Fresh
-        </button>
-        <button
-          onClick={() => setChatMode("cumulative")}
-          className={`px-2 py-1 rounded ml-2 ${chatMode === "cumulative" ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
-        >
-          Cumulative
-        </button>
-        <button
-          onClick={handleEraseAll}
-          className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 ml-2 text-xs"
-        >
-          Erase All
-        </button>
+  // ChatPanel component
+  const ChatPanel = () => {
+    return (
+      <div className="mb-4">
+        <div className="mb-2 flex items-center">
+          <label className="mr-2">Mode: </label>
+          <button
+            onClick={() => setChatMode("fresh")}
+            className={`px-2 py-1 rounded ${chatMode === "fresh" ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
+          >
+            Fresh
+          </button>
+          <button
+            onClick={() => setChatMode("cumulative")}
+            className={`px-2 py-1 rounded ml-2 ${chatMode === "cumulative" ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
+          >
+            Cumulative
+          </button>
+          <button
+            onClick={handleEraseAll}
+            className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 ml-2 text-xs"
+          >
+            Erase All
+          </button>
+        </div>
+        <form onSubmit={handleChatSubmit} className="flex gap-2 mb-2">
+          <input
+            ref={chatInputRef}
+            type="text"
+            placeholder="e.g. Show result when invoice date is ..."
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            className="flex-1 p-1 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+            autoFocus
+          />
+          <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+            Send
+          </button>
+        </form>
+        <div className="max-h-60 overflow-y-auto border border-gray-200 p-2 rounded-md bg-gray-50">
+          {chatHistory.length === 0 ? (
+            <p className="text-xs text-gray-500">Type a question above...</p>
+          ) : (
+            chatHistory.map((msg, idx) => (
+              <div
+                key={idx}
+                className={`mb-2 p-2 rounded-md ${msg.role === "user" ? "bg-blue-100" : "bg-gray-200"}`}
+              >
+                <strong>{msg.role === "user" ? "You" : "Assistant"}:</strong> {msg.content}
+                {msg.editable && <EditIcon onClick={() => handleEditChat(idx)} />}
+              </div>
+            ))
+          )}
+        </div>
       </div>
-      <form onSubmit={handleChatSubmit} className="flex gap-2 mb-2">
-        <input
-          ref={chatInputRef}
-          type="text"
-          placeholder="e.g. Show result when invoice date is ..."
-          value={chatInput}
-          onChange={(e) => setChatInput(e.target.value)}
-          className="flex-1 p-1 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-          autoFocus
-        />
-        <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700">
-          Send
-        </button>
-      </form>
-      <div className="max-h-60 overflow-y-auto border border-gray-200 p-2 rounded-md bg-gray-50">
-        {chatHistory.length === 0 ? (
-          <p className="text-xs text-gray-500">Type a question above...</p>
-        ) : (
-          chatHistory.map((msg, idx) => (
-            <div
-              key={idx}
-              className={`mb-2 p-2 rounded-md ${msg.role === 'user' ? 'bg-blue-100' : 'bg-gray-200'}`}
-            >
-              <strong>{msg.role === 'user' ? 'You' : 'Assistant'}:</strong> {msg.content}
-              {msg.editable && (
-                <EditIcon onClick={() => handleEditChat(idx)} />
-              )}
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-};
+    );
+  };
+
+  // Toggle date range mode per column
+  const toggleDateRangeMode = (col: string) => {
+    setDateRangeStatus((prev) => ({
+      ...prev,
+      [col]: !prev[col],
+    }));
+  };
+
+  // Date Range Options (matching backend counts keys)
+  const dateRangeOptions = [
+    "last 1 month",
+    "last 4 months",
+    "last 1 year",
+    "last 2 years",
+    "last 5 years",
+  ];
 
   return (
     <div className="min-h-screen bg-gray-100 p-6">
@@ -523,7 +461,7 @@ const ChatPanel = () => {
           )}
           <button
             onClick={toggleEditMode}
-            className={`px-3 py-1 rounded-md text-sm ${editMode ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-gray-400 text-white hover:bg-gray-500'}`}
+            className={`px-3 py-1 rounded-md text-sm ${editMode ? "bg-green-600 text-white hover:bg-green-700" : "bg-gray-400 text-white hover:bg-gray-500"}`}
           >
             {editMode ? "View Mode" : "Edit Mode"}
           </button>
@@ -592,13 +530,11 @@ const ChatPanel = () => {
         {loading && (
           <div className="fixed inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
             <div className="bg-black p-6 rounded-lg">
-              <p className="text-lg font-semibold text-white">
-                {loadingMessage || "Loading dashboard..."}
-              </p>
+              <p className="text-lg font-semibold text-white">{loadingMessage || "Loading dashboard..."}</p>
             </div>
           </div>
         )}
-        
+
         {editMode ? (
           // Edit Mode - Full Width Panel
           <div className="w-full">
@@ -611,10 +547,12 @@ const ChatPanel = () => {
                   onChange={(e) => setSelectedMeasure(e.target.value)}
                   className="w-full p-2 border border-gray-300 rounded-md mt-1"
                 >
-                  <option value="base_explore1.count">Count</option>
+                  <option value="base_explore.count">Count</option>
                   <option value="base_explore.total_amount">Total Amount</option>
                   <option value="base_explore.total_quantity">Total Quantity</option>
-                  <option value="base_explore.total_voucher_line_amount_exclude_freight">Total Voucher Line Amount Exclude Freight</option>
+                  <option value="base_explore.total_voucher_line_amount_exclude_freight">
+                    Total Voucher Line Amount Exclude Freight
+                  </option>
                 </select>
               </label>
             </div>
@@ -636,9 +574,12 @@ const ChatPanel = () => {
                             <div
                               ref={provided.innerRef}
                               {...provided.draggableProps}
-                              className={`flex items-center gap-2 p-1 rounded ${snapshot.isDragging ? 'bg-blue-100' : 'hover:bg-gray-100'}`}
+                              className={`flex items-center gap-2 p-1 rounded ${snapshot.isDragging ? "bg-blue-100" : "hover:bg-gray-100"}`}
                             >
-                              <div {...provided.dragHandleProps} className="cursor-move text-gray-600 hover:text-gray-800">
+                              <div
+                                {...provided.dragHandleProps}
+                                className="cursor-move text-gray-600 hover:text-gray-800"
+                              >
                                 <DragHandleIcon />
                               </div>
                               <label className="flex items-center w-full">
@@ -684,9 +625,12 @@ const ChatPanel = () => {
                             <div
                               ref={provided.innerRef}
                               {...provided.draggableProps}
-                              className={`flex items-center gap-2 p-1 rounded ${snapshot.isDragging ? 'bg-blue-100' : 'hover:bg-gray-100'}`}
+                              className={`flex items-center gap-2 p-1 rounded ${snapshot.isDragging ? "bg-blue-100" : "hover:bg-gray-100"}`}
                             >
-                              <div {...provided.dragHandleProps} className="cursor-move text-gray-600 hover:text-gray-800">
+                              <div
+                                {...provided.dragHandleProps}
+                                className="cursor-move text-gray-600 hover:text-gray-800"
+                              >
                                 <DragHandleIcon />
                               </div>
                               <label className="flex items-center w-full">
@@ -721,19 +665,18 @@ const ChatPanel = () => {
                   <div className="flex gap-2">
                     <button
                       onClick={() => toggleView("filters")}
-                      className={`px-2 py-1 text-xs rounded ${!showChat ? 'bg-blue-600 text-white' : 'bg-gray-400 text-white hover:bg-gray-500'}`}
+                      className={`px-2 py-1 text-xs rounded ${!showChat ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
                     >
                       Filters
                     </button>
                     <button
                       onClick={() => toggleView("chat")}
-                      className={`px-2 py-1 text-xs rounded ${showChat ? 'bg-blue-600 text-white' : 'bg-gray-400 text-white hover:bg-gray-500'}`}
+                      className={`px-2 py-1 text-xs rounded ${showChat ? "bg-blue-600 text-white" : "bg-gray-400 text-white hover:bg-gray-500"}`}
                     >
                       Chat
                     </button>
                   </div>
                 </div>
-                
                 {showChat ? (
                   <ChatPanel />
                 ) : (
@@ -749,89 +692,63 @@ const ChatPanel = () => {
                     ) : (
                       <p className="text-sm text-gray-500">No filters applied.</p>
                     )}
-                  </>
-                )}
-              </div>
 
-              {/* Show Filter Inputs and Buttons only when not in Chat mode */}
-              {!showChat && (
-                <>
-                  {/* Buttons - Apply Filters and Save Default */}
-                  <div className="flex gap-2 mb-4">
-                    <button
-                      onClick={() => {
-                        setRightPanelLoading(true);
-                        setLoadingMessage("Applying filters");
-                        fetchDashboard(false, false, false, true);
-                      }}
-                      className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
-                    >
-                      Apply Filters
-                    </button>
-                    <button
-                      onClick={() => {
-                        setRightPanelLoading(true);
-                        setLoadingMessage("Saving default filters");
-                        fetchDashboard(true, false, false, false);
-                      }}
-                      className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
-                    >
-                      Save Default
-                    </button>
-                  </div>
+                    {/* Filter Inputs and Buttons */}
+                    <div className="mt-4">
+                      <div className="flex gap-2 mb-4">
+                        <button
+                          onClick={() => {
+                            setRightPanelLoading(true);
+                            setLoadingMessage("Applying filters");
+                            fetchDashboard(false, false, false, true);
+                          }}
+                          className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                        >
+                          Apply Filters
+                        </button>
+                        <button
+                          onClick={() => {
+                            setRightPanelLoading(true);
+                            setLoadingMessage("Saving default filters");
+                            fetchDashboard(true, false, false, false);
+                          }}
+                          className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                        >
+                          Save Default
+                        </button>
+                      </div>
 
-                  {/* Filter Inputs and Multi-select Checkboxes with Enhanced Date Handling and Slider */}
-                  {defaultFilters &&
-                    defaultFilters
-                      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-                      .map((filter) => {
-                        const selectedValues = selectedFilterValues[filter.name] || [];
-                        const isDateField = isDateFilter(filter.name, filter.dimension);
-                        const isPODate = isPODateFilter(filter.name, filter.dimension);
-                        
-                        return (
-                          <div key={filter.name} className="mb-4">
-                            <label className="text-sm font-semibold">
-                              <span>{filter.title}</span>
-                              
-                              {/* Show slider for PO Date filter */}
-                              {isPODate && (
-                                <div className="mt-3 mb-3">
-                                  <div className="flex items-center justify-between text-xs text-gray-600 mb-2">
-                                    <span>1 month</span>
-                                    <span className="font-medium">Selected: {relativeDateOptions[poDateSliderValue]}</span>
-                                    <span>5 years</span>
-                                  </div>
+                      {/* Filter Inputs and Multi-select Checkboxes */}
+                      {defaultFilters &&
+                        defaultFilters
+                          .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+                          .map((filter) => {
+                            const isDateField = filter.title.toLowerCase().includes("date");
+                            const isRangeMode = dateRangeStatus[filter.dimension] || false;
+                            const selectedValues = selectedFilterValues[filter.name] || [];
+                            const filterCounts = filter.counts || {};
+                            const filterValues = filter.values || [];
+
+                            return (
+                              <div key={filter.name} className="block mb-4">
+                                <label className="block flex items-center mb-2">
+                                  <span>{filter.title}</span>
+                                  {isDateField && (
+                                    <input
+                                      type="checkbox"
+                                      checked={isRangeMode}
+                                      onChange={() => toggleDateRangeMode(filter.dimension)}
+                                      className="w-4 h-4 ml-2"
+                                    />
+                                  )}
+                                </label>
+                                <div className="flex items-center space-x-2">
                                   <input
-                                    type="range"
-                                    min="0"
-                                    max="4"
-                                    step="1"
-                                    value={poDateSliderValue}
-                                    onChange={(e) => handlePODateSliderChange(filter.name, Number(e.target.value))}
-                                    className="w-full h-2 bg-gray-200 rounded appearance-none cursor-pointer"
-                                    style={{
-                                      background: `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${(poDateSliderValue / 4) * 100}%, #d1d5db ${(poDateSliderValue / 4) * 100}%, #d1d5db 100%)`
-                                    }}
-                                  />
-                                  <div className="flex justify-between text-xs text-gray-500 mt-1">
-                                    <span>1M</span>
-                                    <span>4M</span>
-                                    <span>1Y</span>
-                                    <span>2Y</span>
-                                    <span>5Y</span>
-                                  </div>
-                                </div>
-                              )}
-                              
-                              {!isDateField && (
-                                <div className="flex items-center gap-2 mt-1">
-                                  <input
-                                    type={filter.type === "field_filter" ? "text" : "date"}
-                                    placeholder={`Search ${filter.title}`}
+                                    type="text"
+                                    placeholder={`Enter ${filter.title}`}
                                     value={searchInputs[filter.name] || ""}
                                     onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
-                                    className="w-full p-2 border border-gray-300 rounded-md"
+                                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
                                   />
                                   {selectedValues.length > 0 && (
                                     <button
@@ -845,101 +762,124 @@ const ChatPanel = () => {
                                           [filter.name]: "",
                                         }));
                                       }}
-                                      className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 text-xs"
+                                      className="px-2 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
                                     >
                                       Clear
                                     </button>
                                   )}
                                 </div>
-                              )}
-                              {isDateField && selectedValues.length > 0 && (
-                                <div className="flex items-center justify-end mt-2">
-                                  <button
-                                    onClick={() => {
-                                      setSelectedFilterValues((prev) => ({
-                                        ...prev,
-                                        [filter.name]: [],
-                                      }));
-                                      setFilters((prevFilters) => ({
-                                        ...prevFilters,
-                                        [filter.name]: "",
-                                      }));
-                                      if (isPODate) {
-                                        setPoDateSliderValue(2);
-                                      }
-                                    }}
-                                    className="px-2 py-1 bg-red-600 text-white rounded-md hover:bg-red-700 text-xs"
-                                  >
-                                    Clear
-                                  </button>
+                                <div className="mt-2 text-sm text-gray-600">
+                                  Selected: {filters[filter.name] || "None"}
                                 </div>
-                              )}
-                            </label>
-                            <div className="text-sm mt-1">
-                              Selected: {getDisplayValueForDateFilter(filter.name, filters[filter.name] || "None")}
-                            </div>
-                            
-                            {/* Show radio buttons for PO Date (alongside slider) or normal checkboxes for other filters */}
-                            <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2 mt-1">
-                              {filter.values.length > 0 ? (
-                                filter.values
-                                  .filter((value: string) => {
-                                    if (isDateField) return true;
-                                    return value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "");
-                                  })
-                                  .map((value: string, index: number) => {
-                                    const trimmedValue = value.trim().split(" (")[0];
-                                    const inputType = isDateField && isRelativeDateOption(trimmedValue) ? "radio" : "checkbox";
-                                    
-                                    return (
-                                      <label key={index} className="flex items-center gap-2 mb-1">
-                                        <input
-                                          type={inputType}
-                                          name={isDateField ? `date-${filter.name}` : undefined}
-                                          checked={selectedValues.includes(trimmedValue)}
-                                          onChange={(e) => {
-                                            handleFilterValueChange(filter.name, trimmedValue, e.target.checked);
-                                            if (isPODate && isRelativeDateOption(trimmedValue)) {
-                                              const sliderIndex = relativeDateOptions.indexOf(trimmedValue);
-                                              if (sliderIndex !== -1) {
-                                                setPoDateSliderValue(sliderIndex);
+                                <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
+                                  {/* Show most frequent dates or range options based on mode */}
+                                  {isDateField && (
+                                    <>
+                                      {!isRangeMode && filterValues.length > 0 && (
+                                        <div>
+                                          {filterValues
+                                            .filter((value: string) =>
+                                              value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
+                                            )
+                                            .map((value: string, index: number) => {
+                                              const [trimmedValue, countStr] = value.split(" (");
+                                              const count = countStr ? parseInt(countStr.replace(")", "")) : 0;
+                                              return (
+                                                <label key={index} className="flex items-center space-x-2 mb-1">
+                                                  <input
+                                                    type="checkbox"
+                                                    checked={selectedValues.includes(trimmedValue)}
+                                                    onChange={(e) =>
+                                                      handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
+                                                    }
+                                                    className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                                    disabled={isRangeMode}
+                                                  />
+                                                  <span>{value}</span>
+                                                </label>
+                                              );
+                                            })}
+                                        </div>
+                                      )}
+                                      {isRangeMode && (
+                                        <div>
+                                          {dateRangeOptions.map((rangeOption) => {
+                                            const count = filterCounts[rangeOption] || 0;
+                                            return (
+                                              <label key={rangeOption} className="flex items-center space-x-2 mb-1">
+                                                <input
+                                                  type="checkbox"
+                                                  checked={selectedValues.includes(rangeOption)}
+                                                  onChange={(e) =>
+                                                    handleFilterValueChange(filter.name, rangeOption, e.target.checked)
+                                                  }
+                                                  className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                                  disabled={!isRangeMode}
+                                                />
+                                                <span>
+                                                  {rangeOption} ({count})
+                                                </span>
+                                              </label>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </>
+                                  )}
+                                  {!isDateField && filterValues.length > 0 && (
+                                    filterValues
+                                      .filter((value: string) =>
+                                        value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
+                                      )
+                                      .map((value: string, index: number) => {
+                                        const [trimmedValue, countStr] = value.split(" (");
+                                        const count = countStr ? parseInt(countStr.replace(")", "")) : 0;
+                                        return (
+                                          <label key={index} className="flex items-center space-x-2 mb-1">
+                                            <input
+                                              type="checkbox"
+                                              checked={selectedValues.includes(trimmedValue)}
+                                              onChange={(e) =>
+                                                handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
                                               }
-                                            }
-                                          }}
-                                          className="w-4 h-4"
-                                        />
-                                        <span>{value.trim()}</span>
-                                      </label>
-                                    );
-                                  })
-                              ) : (
-                                <p className="text-sm text-gray-500">No values available</p>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                </>
-              )}
+                                              className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                            />
+                                            <span>{value}</span>
+                                          </label>
+                                        );
+                                      })
+                                  )}
+                                  {(filterValues.length === 0 || (!isDateField && filterValues.length === 0)) && (
+                                    <p className="text-sm text-gray-500">No values available</p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Right Panel (Dashboard) */}
             <div className="w-[70%] overflow-y-auto relative">
               {rightPanelLoading && (
-                <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
-                  <div className="bg-black p-6 rounded-lg">
-                    <p className="text-lg font-semibold text-white">
+                <div className="absolute inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+                  <div className="bg-white p-6 rounded-lg shadow-lg">
+                    <p className="text-lg font-semibold text-gray-700">
                       {loadingMessage || "Loading dashboard..."}
                     </p>
                   </div>
                 </div>
               )}
-              {error && <p className="text-red-500">{error}</p>}
+              {error && <p style={{ color: "red" }}>{error}</p>}
               {lookerDashboardUrl && (
                 <iframe
                   src={lookerDashboardUrl}
                   title="Looker Dashboard"
-                  className="w-full h-[800px] border-0"
+                  width="100%"
+                  height="800px"
                   frameBorder="0"
                   allowFullScreen
                 />
