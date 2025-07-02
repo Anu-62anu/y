@@ -91,6 +91,8 @@ Your job is to extract:
 - Which column/dimension they're referring to (handle misspellings by matching to the closest available column name)
 - What value should be applied as a filter
 - Process the input as a cumulative sequence of instructions. Combine all filter requests into a single set of filters.
+- If the user says "remove all filters", "clear filters", "reset filters", or similar variants, set all available filters to null.
+- Only extract 'voucher_id' when both "voucher" and "id" (or similar variants like "identification", "number") are explicitly mentioned together. If only "voucher" is mentioned (e.g., as a dashboard name), do not infer a 'voucher_id' filter.
 
 Available Column Mappings:
 ${Object.entries(nameToDimensionMap)
@@ -372,7 +374,7 @@ export class DashboardService {
 
         for (const range of rangeOptions) {
           try {
-            console.log(`Querying ${dimension} for ${range}`);
+            // console.log(`Querying ${dimension} for ${range}`);
             const query = await this.sdk.ok(
               this.sdk.create_query({
                 model,
@@ -387,7 +389,7 @@ export class DashboardService {
             const queryResult = await this.sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
             const count = queryResult[0]?.[selectedMeasure] || 0;
             counts[range] = Number(count);
-            console.log(`Computed count for ${range}: ${counts[range]}`);
+            // console.log(`Computed count for ${range}: ${counts[range]}`);
           } catch (error) {
             console.error(`Error fetching count for ${dimension} with range ${range}:`, error);
             counts[range] = 0;
@@ -417,129 +419,6 @@ interface RunQueryParams {
   result_format: string;
   filters?: Record<string, string>;
 }
-
-async function generateDashboardSummary(
-  sdk: any,
-  dashboardId: string | null,
-  slug: string | null,
-  promptType: string = 'executive',
-  filtersFromRequest?: Record<string, string>,
-  filterNameMap: Record<string, string> = {}
-): Promise<string> {
-  let dashboard: any;
-  if (slug) {
-    const dashboards = await sdk.ok(sdk.search_dashboards({ slug }));
-    if (!dashboards.length) throw new Error(`No dashboard found with slug: ${slug}`);
-    dashboard = dashboards[0];
-  } else if (dashboardId) {
-    const response = await sdk.dashboard(dashboardId);
-    if (!response.ok) throw new Error(`Dashboard not found: ID: ${dashboardId}`);
-    dashboard = response.value;
-  } else {
-    throw new Error('Either dashboard_id or slug is required');
-  }
-
-  const tilesWithResults: Array<{ title: string; query_id: string; data: any[] }> = [];
-
-  for (const tile of dashboard.dashboard_elements || []) {
-    const visConfigType =
-      tile.query?.vis_config?.type || tile.result_maker?.vis_config?.type;
-    if (!tile.query_id || visConfigType === 'looker_grid' || visConfigType === 'table') {
-      console.log(`Skipping tile: ${tile.title}`);
-      continue;
-    }
-    try {
-      const originalQuery = await sdk.ok(sdk.query(tile.query_id));
-      const newQuery = await sdk.ok(
-        sdk.create_query({
-          model: originalQuery.model,
-          view: originalQuery.view,
-          fields: originalQuery.fields,
-          filters: {
-            ...originalQuery.filters,
-            ...filtersFromRequest,
-          },
-          sorts: originalQuery.sorts,
-          limit: originalQuery.limit,
-          column_limit: originalQuery.column_limit,
-          pivots: originalQuery.pivots,
-          total: originalQuery.total,
-          row_total: originalQuery.row_total,
-          dynamic_fields: originalQuery.dynamic_fields,
-          filter_expression: originalQuery.filter_expression,
-          vis_config: originalQuery.vis_config
-        })
-      );
-      const queryResult = await sdk.ok(
-        sdk.run_query({
-          query_id: newQuery.id,
-          result_format: 'json'
-        })
-      );
-      tilesWithResults.push({
-        title: tile.title,
-        query_id: tile.query_id,
-        data: queryResult
-      });
-    } catch (err) {
-      console.warn(`Failed to fetch data for tile "${tile.title}"`, err);
-    }
-  }
-
-  const selectedPrompt =
-    PRESET_PROMPTS.find((p) => p.id === promptType) || PRESET_PROMPTS[0];
-
-  const userPrompt = `
-You are summarizing a Looker dashboard titled "${dashboard.title}".
-Your task:
-- Extract key metrics and top performers directly from the provided tile data
-- Highlight trends and outliers
-- Use concrete values — do NOT summarize generically
-- For tiles that display a single aggregated value (e.g., total spend, total count), use that value directly without re-aggregating
-- For tiles with row-level data, aggregate as specified (e.g., sum for spend, count for unique items)
-
-Dashboard Overview:
-Title: ${dashboard.title}
-Description: ${dashboard.description || 'No description provided'}
-
-Tiles:
-${tilesWithResults
-    .map((tile) => {
-      return `Tile: ${tile.title}
-Data:
-${JSON.stringify(tile.data.slice(0, 5), null, 2)}
-`;
-    })
-    .join('\n')}
-`;
-
-  try {
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-    const result = await model.generateContent(userPrompt);
-    const summary = result.response.text() || 'No summary generated.';
-    return summary;
-  } catch (error) {
-    console.error('Gemini API Error:', error);
-    throw new Error('Failed to generate summary.');
-  }
-}
-
-const PRESET_PROMPTS: PresetPrompt[] = [
-  {
-    id: 'executive',
-    title: 'Executive Style',
-    description: 'High-level insights focused on business impact',
-    prompt:
-      'Analyze this dashboard with an executive mindset. Focus on key business metrics, strategic implications, and actionable insights.',
-  },
-  {
-    id: 'analyst',
-    title: 'Analyst Style',
-    description: 'Detailed analysis with statistical context',
-    prompt:
-      'Provide a detailed analytical breakdown of this dashboard. Include statistical significance where relevant, highlight correlations, and provide data-driven recommendations.',
-  },
-];
 
 export async function POST(request: Request) {
   console.log('________________________________________________________________________________________________________________');
@@ -680,7 +559,7 @@ export async function POST(request: Request) {
       return defaults;
     }
 
-    console.log('filterwith values are  ',filtersWithValues);
+    // console.log('filterwith values are  ',filtersWithValues);
 
     const defaultFilterValues = getDefaultFilterValues(defaultFilters);
     const cleanedFilters: Record<string, string> = {};
@@ -725,7 +604,7 @@ export async function POST(request: Request) {
       };
     }
 
-    console.log('filters value counts are ',filtersWithValues);
+    // console.log('filters value counts are ',filtersWithValues);
     
 
     const filterParamsMap: Record<string, string> = {};
