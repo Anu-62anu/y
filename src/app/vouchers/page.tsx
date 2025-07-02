@@ -54,6 +54,7 @@ export default function PurchaseOrderDashboard() {
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh");
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [editIndex, setEditIndex] = useState<number | null>(null); // Track the index of the edited message
 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
@@ -234,8 +235,12 @@ export default function PurchaseOrderDashboard() {
     if (!chatInput.trim()) return;
 
     let updatedChatHistory = [...chatHistory];
-    if (chatHistory.length > 0 && chatHistory[chatHistory.length - 1].content === chatInput) {
-      // If editing the last message, replace it
+    if (editIndex !== null) {
+      // If editing an existing message (not just the last one), replace it at the editIndex
+      updatedChatHistory[editIndex] = { role: "user", content: chatInput, editable: true, index: editIndex };
+      setEditIndex(null); // Reset editIndex after replacement
+    } else if (chatHistory.length > 0 && chatHistory[chatHistory.length - 1].content === chatInput) {
+      // If editing the last message and no specific editIndex, replace it
       updatedChatHistory[chatHistory.length - 1] = { role: "user", content: chatInput, editable: true, index: chatHistory.length - 1 };
     } else {
       // Add new message
@@ -247,20 +252,13 @@ export default function PurchaseOrderDashboard() {
     try {
       let finalInput = "";
       if (chatMode === "cumulative") {
-        // Process cumulative input with deduplication based on filter intent
+        // Process cumulative input with only the latest version of each query using index
         const userQueries = updatedChatHistory.filter((msg) => msg.role === "user");
-        const queryMap = new Map<string, string>();
+        const latestQueries = new Map<number, string>();
         userQueries.forEach((msg) => {
-          // Extract filter intent (e.g., "invoice_dt_date" from "apply voucher when date is ...")
-          const intentMatch = msg.content.match(/when\s+date\s+is\s+([\d]+)/i);
-          if (intentMatch) {
-            const dateValue = intentMatch[1];
-            queryMap.set("invoice_dt_date", `apply voucher when date is ${dateValue}`); // Keep only the latest date
-          } else {
-            queryMap.set(msg.content, msg.content); // For non-date queries, keep as is
-          }
+          latestQueries.set(msg.index!, msg.content); // Use index to track the latest version
         });
-        finalInput = Array.from(queryMap.values()).join(" ");
+        finalInput = Array.from(latestQueries.values()).join(" ");
       } else {
         finalInput = chatInput;
       }
@@ -283,6 +281,7 @@ export default function PurchaseOrderDashboard() {
   const handleEditChat = (index: number) => {
     const editedMessage = chatHistory[index].content;
     setChatInput(editedMessage);
+    setEditIndex(index); // Set the index of the message being edited
     setTimeout(() => {
       if (chatInputRef.current) {
         chatInputRef.current.focus();
@@ -292,7 +291,7 @@ export default function PurchaseOrderDashboard() {
       }
     }, 0);
 
-    // Replace the original message with the edited version
+    // Replace the original message with the edited version (will be updated on submit)
     setChatHistory((prev) => {
       const newHistory = [...prev];
       newHistory[index] = { role: "user", content: editedMessage, editable: true, index: index };
@@ -304,6 +303,7 @@ export default function PurchaseOrderDashboard() {
   const handleEraseAll = () => {
     setChatHistory([]);
     setChatInput("");
+    setEditIndex(null); // Reset editIndex when clearing history
   };
 
   // Handle filter value change
