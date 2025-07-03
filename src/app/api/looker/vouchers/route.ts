@@ -3,6 +3,8 @@ import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { parseNaturalLanguageWithAI } from '../ParseWithAI';
+import { DashboardService } from '../dashboardservice';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
@@ -77,82 +79,7 @@ function buildNameToDimensionMap(defaultFilters: any[], defaultColumns: string[]
   return nameToDimensionMap;
 }
 
-export async function parseNaturalLanguageWithAI(
-  query: string,
-  nameToDimensionMap: Record<string, string>
-): Promise<{
-  apply_filters_status: boolean;
-  filters: Record<string, string>;
-}> {
-  const prompt = `
-You are a data assistant working with Looker dashboards.
-Your job is to extract:
-- Whether the user wants to apply filters (determine from context, including synonyms like "show", "view", "filter", "apply", "list", "find", "display", etc.)
-- Which column/dimension they're referring to (handle misspellings by matching to the closest available column name)
-- What value should be applied as a filter
-- Process the input as a cumulative sequence of instructions. Combine all filter requests into a single set of filters.
-- If the user says "remove all filters", "clear filters", "reset filters", or similar variants, set all available filters to null.
-- Only extract 'voucher_id' when both "voucher" and "id" (or similar variants like "identification", "number") are explicitly mentioned together. If only "voucher" is mentioned (e.g., as a dashboard name), do not infer a 'voucher_id' filter.
 
-Available Column Mappings:
-${Object.entries(nameToDimensionMap)
-  .map(([title, dimension]) => {
-    if (title === 'Dept ID/Descr') {
-      return `${title} → ${dimension} Always use "Dept ID/Descr" when the user mentions "department", "dept", "departement", "deprt", or similar variants `;
-    } else if (title === 'department_info.dept_description') {
-      return `${title} → ${dimension} (DO NOT USE this unless explicitly asked for "department_info.department description" and not related to filtering)`;
-    } else if (title === 'Voucher ID') {
-      return `${title} → ${dimension} use when voucher and id both given together or similar variants)`;
-    } else {
-      return `${title} → ${dimension}`;
-    }
-  })
-  .join("\n")}
-User Query: "${query}"
-Respond in strict JSON only, with no explanations or markdown, like this:
-{
-  "apply_filters_status": true,
-  "filters": {
-    "<looker_dimension>": "<filter_value>"
-  }
-}
-`;
-
-  try {
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-    const result = await model.generateContent(prompt);
-    let response = result.response.text().trim();
-    response = response
-      .replace(/```(?:json)?\s*/g, "")
-      .replace(/```\s*$/g, "")
-      .replace(/^[\s\n]+|[\s\n]+$/g, "");
-
-    let parsed;
-    try {
-      parsed = JSON.parse(response);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        typeof parsed.apply_filters_status === "boolean" &&
-        (parsed.filters === undefined || typeof parsed.filters === "object")
-      ) {
-        return {
-          apply_filters_status: parsed.apply_filters_status,
-          filters: parsed.filters || {},
-        };
-      } else {
-        console.error("Invalid AI response structure:", response);
-        return { apply_filters_status: false, filters: {} };
-      }
-    } catch (e) {
-      console.error("Failed to parse AI response:", response, "Error:", e);
-      return { apply_filters_status: false, filters: {} };
-    }
-  } catch (err) {
-    console.error("Gemini API Error:", err);
-    return { apply_filters_status: false, filters: {} };
-  }
-}
 
 interface DashboardFilter {
   name: string;
@@ -183,236 +110,7 @@ function getRelativeDateRangeDays(days: number, latestDate: string): { start: st
   };
 }
 
-export class DashboardService {
-  constructor(private sdk: any) {}
 
-  async getOrCreatePurchaseOrderFolder(parentFolderId: string): Promise<string> {
-    const existingFolders = await this.sdk.ok(
-      this.sdk.search_folders({ name: "voucher", parent_id: parentFolderId })
-    );
-    if (existingFolders.length > 0) return existingFolders[0].id!;
-    const newFolder = await this.sdk.ok(
-      this.sdk.create_folder({ name: "voucher", parent_id: parentFolderId })
-    );
-    return newFolder.id!;
-  }
-
-  async ensureTileListeners(dashboardId: string, selectedFilterDimensions: string[], filterNameMap: Record<string, string>) {
-    const elements = await this.sdk.ok(this.sdk.dashboard_dashboard_elements(dashboardId));
-    for (const element of elements) {
-      const filterable = element.result_maker?.filterables?.[0];
-      if (!filterable) continue;
-      const currentListens = filterable.listen || [];
-      for (const dimension of selectedFilterDimensions) {
-        const alreadyListening = currentListens.some((l: any) => l.field === dimension);
-        if (alreadyListening) continue;
-        const updatedListens = [
-          ...currentListens,
-          {
-            dashboard_filter_name: filterNameMap[dimension] || dimension,
-            field: dimension,
-          },
-        ];
-        await this.sdk.ok(
-          this.sdk.update_dashboard_element(element.id!, {
-            result_maker: {
-              filterables: [{ ...filterable, listen: updatedListens }],
-            },
-          })
-        );
-      }
-    }
-  }
-
-  async updateDashboard(
-    currentDashboardId: string,
-    originalDashboardId: string,
-    selectedColumns: string[],
-    selectedFilterDimensions: string[],
-    filtersFromRequest: Record<string, string>,
-    filterNameMap: Record<string, string>
-  ) {
-    if (currentDashboardId === originalDashboardId) throw new Error("Original dashboard cannot be updated");
-    const dashboard = await this.sdk.ok(this.sdk.dashboard(currentDashboardId));
-    const tile = dashboard.dashboard_elements.find((e: any) => e.title === "Voucher");
-    if (!tile || !tile.id || !tile.query_id) throw new Error("Tile or query not found");
-    const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
-    const { id, client_id, slug, ...rest } = originalQuery;
-    const newQuery = await this.sdk.ok(
-      this.sdk.create_query({
-        ...rest,
-        fields: selectedColumns,
-        vis_config: {
-          ...(rest.vis_config || {}),
-          type: 'table',
-          column_order: selectedColumns,
-          show_row_numbers: true,
-          table_theme: 'editable'
-        },
-        client_id: `custom_client_id_${Date.now()}`
-      })
-    );
-    await this.sdk.ok(this.sdk.update_dashboard_element(tile.id, { query_id: newQuery.id }));
-    const existingFilters = dashboard.dashboard_filters || [];
-    for (const filter of existingFilters) {
-      if (filter.dimension && !selectedFilterDimensions.includes(filter.dimension)) {
-        await this.sdk.ok(this.sdk.delete_dashboard_filter(filter.id!));
-      }
-    }
-    for (const dimension of selectedFilterDimensions) {
-      const title = filterNameMap[dimension] || dimension;
-      const defaultValue = title ? (filtersFromRequest[title] || "") : "";
-      const filterData = {
-        dashboard_id: currentDashboardId,
-        title,
-        type: "field_filter",
-        model: "supply_chain",
-        explore: "all_vouchers_v1",
-        dimension,
-        row: 0,
-        allow_multiple_values: true,
-        required: false,
-        name: title,
-        default_value: defaultValue,
-        ui_config: { display: "popover", type: "advanced" },
-        listens_to_filters: [],
-      };
-      const match = existingFilters.find((f: any) => f.dimension === dimension);
-      if (match) {
-        await this.sdk.ok(this.sdk.update_dashboard_filter(match.id!, filterData));
-      } else {
-        await this.sdk.ok(this.sdk.create_dashboard_filter(filterData));
-      }
-    }
-    await this.ensureTileListeners(currentDashboardId, selectedFilterDimensions, filterNameMap);
-  }
-
-  async getDefaultColumnsAndFilterNameMap(dashboardId: string, tileTitle: string): Promise<{
-    default_columns: string[];
-    filterNameMap: Record<string, string>;
-  }> {
-    const dashboard = await this.sdk.ok(this.sdk.dashboard(dashboardId));
-    const tile = dashboard.dashboard_elements.find((el: any) => el.title === tileTitle);
-    const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id!));
-    const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-    const filterNameMap: Record<string, string> = {};
-    listens.forEach(({ field, dashboard_filter_name }: any) => {
-      if (field && dashboard_filter_name) filterNameMap[field] = dashboard_filter_name;
-    });
-    const uniqueColumns = [...new Set(originalQuery.fields || [])];
-    return {
-      default_columns: uniqueColumns as string[],
-      filterNameMap,
-    };
-  }
-
-  async getFilterValues(dimensions: string[], selectedMeasure: string) {
-    const model = "supply_chain";
-    const view = "all_vouchers_v1";
-
-    return await Promise.all(
-      dimensions.map(async (dimension) => {
-        if (!dimension) return { dimension, values: [] };
-
-        // Fetch top 5 most frequent values
-        const query = await this.sdk.ok(
-          this.sdk.create_query({
-            model,
-            view,
-            fields: [dimension, selectedMeasure],
-            sorts: [`${selectedMeasure} desc`],
-            limit: "5",
-          })
-        );
-        const queryResult = await this.sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
-        const parsedValues = Array.isArray(queryResult) ? queryResult : [];
-        const values = parsedValues
-          .map((row: Record<string, any>) => {
-            const value = String(row[dimension]);
-            const count = Number(row[selectedMeasure]) || 0;
-            return `${value} (${count})`;
-          })
-          .filter(val => val !== 'null (0)');
-
-        return { dimension, values };
-      })
-    );
-  }
-
-  async getDateRangeCounts(dimensions: string[], selectedMeasure: string) {
-    const model = "supply_chain";
-    const view = "all_vouchers_v1";
-
-    // Fetch the latest date from the dataset
-    const latestDateQuery = await this.sdk.ok(
-      this.sdk.create_query({
-        model,
-        view,
-        fields: ["base_explore.invoice_dt_date"],
-        sorts: ["base_explore.invoice_dt_date desc"],
-        limit: "1",
-      })
-    );
-    const latestDateResult = await this.sdk.ok(sdk.run_query({ query_id: latestDateQuery.id, result_format: "json" }));
-    const latestDate = latestDateResult[0]?.["base_explore.invoice_dt_date"] || new Date().toISOString().split('T')[0];
-
-    return await Promise.all(
-      dimensions.map(async (dimension) => {
-        if (!dimension) return { dimension, counts: {} };
-
-        const isDateField = dimension.toLowerCase().includes("date");
-        if (!isDateField) return { dimension, counts: {} };
-
-        const counts: Record<string, number> = {};
-        const rangeOptions = [
-          "last 1 month",
-          "last 4 months",
-          "last 1 year",
-          "last 2 years",
-          "last 5 years",
-        ];
-
-        for (const range of rangeOptions) {
-          try {
-            // console.log(`Querying ${dimension} for ${range}`);
-            const query = await this.sdk.ok(
-              this.sdk.create_query({
-                model,
-                view,
-                fields: [selectedMeasure],
-                filters: {
-                  [dimension]: range,
-                },
-                limit: "1",
-              })
-            );
-            const queryResult = await this.sdk.ok(sdk.run_query({ query_id: query.id, result_format: "json" }));
-            const count = queryResult[0]?.[selectedMeasure] || 0;
-            counts[range] = Number(count);
-            // console.log(`Computed count for ${range}: ${counts[range]}`);
-          } catch (error) {
-            console.error(`Error fetching count for ${dimension} with range ${range}:`, error);
-            counts[range] = 0;
-          }
-        }
-
-        return { dimension, counts };
-      })
-    );
-  }
-
-  async saveDashboardCopy(currentDashboardId: string, folderId: string, customName: string): Promise<string> {
-    const existingDashboards = await this.sdk.ok(
-      this.sdk.search_dashboards({ title: customName, folder_id: folderId })
-    );
-    if (existingDashboards.length > 0) {
-      throw new Error(`A dashboard named "${customName}" already exists in the folder.`);
-    }
-    const copiedDashboard = await this.sdk.ok(this.sdk.copy_dashboard(currentDashboardId, folderId));
-    await this.sdk.ok(this.sdk.update_dashboard(copiedDashboard.id!, { title: customName }));
-    return copiedDashboard.id!;
-  }
-}
 
 interface RunQueryParams {
   query_id: string;
@@ -441,7 +139,7 @@ export async function POST(request: Request) {
     const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
     const dateRangeStatusRaw = searchParams.get("date_range_status");
 
-    const dashboardService = new DashboardService(sdk);
+    const dashboardService = new DashboardService(sdk, 'vouchers');
     const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
     const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(originalDashboardId, "Voucher");
     const selectedColumns = searchParams.getAll("columns") || default_columns;
@@ -631,7 +329,7 @@ export async function POST(request: Request) {
     console.log('embedUrl is ', embedUrl);
     const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
     const dashboardListForUI = dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
-    const summary = ""; // await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
+     // await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
     return NextResponse.json({
       embedUrl,
       filters: filtersWithValues,
@@ -641,8 +339,7 @@ export async function POST(request: Request) {
       date_filter_counts: filtersWithValues.reduce((acc, filter) => {
         if (filter.counts) acc[filter.dimension!] = filter.counts;
         return acc;
-      }, {} as Record<string, Record<string, number>>),
-      ai_summary: summary
+      }, {} as Record<string, Record<string, number>>)
     }, { status: 200 });
   } catch (error: any) {
     console.error("Error:", error);
