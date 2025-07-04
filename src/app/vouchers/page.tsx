@@ -15,6 +15,14 @@ const EditIcon = ({ onClick }: { onClick: () => void }) => (
   </span>
 );
 
+// DeleteIcon component for chat deletion
+const DeleteIcon = ({ onClick }: { onClick: () => void }) => (
+  <span className="cursor-pointer text-red-500 hover:text-red-700 ml-2" onClick={onClick}>
+    ✕
+  </span>
+);
+
+
 // Type definition for chatHistory
 interface ChatMessage {
   role: string;
@@ -299,6 +307,15 @@ export default function PurchaseOrderDashboard() {
     });
   };
 
+  // Handle deleting a chat message
+  const handleDeleteChat = (index: number) => {
+    setChatHistory((prev) => {
+      const newHistory = prev.filter((_, i) => i !== index); // Remove the message at the given index
+      // Reassign indices to maintain sequential order
+      return newHistory.map((msg, i) => ({ ...msg, index: i }));
+    });
+  };
+
   // Handle clearing chat history
   const handleEraseAll = () => {
     setChatHistory([]);
@@ -458,7 +475,12 @@ export default function PurchaseOrderDashboard() {
                 className={`mb-2 p-2 rounded-md ${msg.role === "user" ? "bg-blue-100" : "bg-gray-200"}`}
               >
                 <strong>{msg.role === "user" ? "You" : "Assistant"}:</strong> {msg.content}
-                {msg.editable && <EditIcon onClick={() => handleEditChat(idx)} />}
+                {msg.editable && (
+                  <>
+                    <EditIcon onClick={() => handleEditChat(idx)} />
+                    <DeleteIcon onClick={() => handleDeleteChat(idx)} />
+                  </>
+                )}
               </div>
             ))
           )}
