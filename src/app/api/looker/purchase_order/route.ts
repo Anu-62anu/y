@@ -190,7 +190,7 @@ export async function POST(request: Request){
   queryParams = filterParams ? `?${filterParams}`: '';
 
   // Final embed URL
-  const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}}`;
+  const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}`;
   console.log('embedUrl is ', embedUrl);
 
   // After getting purchaseOrderFolderId
