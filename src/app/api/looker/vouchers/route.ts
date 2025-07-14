@@ -14,15 +14,15 @@ class EnvConfig extends NodeSettings {
   }
   readConfig(): IApiSection {
     return {
-      client_id: process.env.LOOKERSDK_CLIENT_ID!,
-      client_secret: process.env.LOOKERSDK_CLIENT_SECRET!,
+      client_id: process.env.LOOKER_EMBED_CLIENT_ID!,
+      client_secret: process.env.LOOKER_EMBED_CLIENT_SECRET!,
     };
   }
 }
 
 const sdk = LookerNodeSDK.init40(
   new EnvConfig({
-    base_url: process.env.LOOKERSDK_BASE_URL!,
+    base_url: process.env.LOOKER_EMBED_BASE_URL!,
     verify_ssl: process.env.LOOKERSDK_VERIFY_SSL === 'true',
     timeout: Number(process.env.LOOKERSDK_TIMEOUT) || 60,
   } as IApiSettings)
@@ -125,7 +125,7 @@ export async function POST(request: Request) {
     const { searchParams } = new URL(request.url);
     console.log('Received Query Params:', Object.fromEntries(searchParams));
     const selectedMeasure = searchParams.get("measure") || "base_explore.count";
-    const originalDashboardId = '210';
+    const originalDashboardId = "15"; //'8';
     let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
     const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
     const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
@@ -135,7 +135,7 @@ export async function POST(request: Request) {
     const chatInput = searchParams.get("chat_input") || "";
     const selectedDashboardId = searchParams.get("selected_dashboard_id");
     let filtersFromRequest = Object.fromEntries(searchParams.entries());
-    const targetFolderId = "30";
+    const targetFolderId = "17";
     const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
     const dateRangeStatusRaw = searchParams.get("date_range_status");
 
@@ -211,6 +211,8 @@ export async function POST(request: Request) {
       throw new Error(`Invalid measure: ${selectedMeasure}`);
     }
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
+    console.log('dashboard is ',dashboard.id);
+    console.log('embed dashboard is ',dashboard);
     const defaultFilters = dashboard.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
       title: filter.title,
@@ -325,7 +327,7 @@ export async function POST(request: Request) {
     const queryParams = filterParams ? `?${filterParams}` : '';
     console.log('queryParams ', queryParams);
 
-    const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/ ${currentDashboardId}${queryParams}`;
+    const embedUrl = `https://lookerdev-embed.northwell.edu/embed/dashboards/ ${currentDashboardId}${queryParams}`;
     console.log('embedUrl is ', embedUrl);
     const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
     const dashboardListForUI = dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));

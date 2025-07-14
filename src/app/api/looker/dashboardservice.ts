@@ -137,7 +137,7 @@ export class DashboardService {
     filtersFromRequest: Record<string, string>,
     filterNameMap: Record<string, string>
   ) {
-    if (currentDashboardId === originalDashboardId) {
+    if (currentDashboardId === originalDashboardId ) {
       throw new Error("Original dashboard cannot be updated");
     }
 
@@ -149,6 +149,34 @@ export class DashboardService {
     }
 
     const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
+
+    // if (!tile || !tile.id) {
+    //   throw new Error("Tile not found");
+    // }
+  
+    // // Step 1: Get or Create the Original Query
+    // let originalQuery;
+  
+    // if (tile.query_id) {
+    //   originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
+    // } else {
+    //   // Create a new default query if tile.query_id is missing
+    //   const defaultQuery = await this.sdk.ok(
+    //     this.sdk.create_query({
+    //       model: this.config.model,
+    //       view: this.config.explore,
+    //       fields: selectedColumns,
+    //       filters: {},
+    //       sorts: [],
+    //       limit: "500",
+    //     })
+    //   );
+  
+    //   // Persist this query in the tile so future calls don't recreate it
+    //   await this.sdk.ok(this.sdk.update_dashboard_element(tile.id, { query_id: defaultQuery.id }));
+  
+    //   originalQuery = defaultQuery;
+    // }
     const { id, client_id, slug, ...rest } = originalQuery;
 
     // Create query configuration based on dashboard type
@@ -187,9 +215,14 @@ export class DashboardService {
       const title = filterNameMap[dimension] || dimension;
       const defaultValue = title ? (filtersFromRequest[title] || "") : "";
       
-      if (this.config.tileTitle === "Open PO Details") {
-        console.log('title ', title, ' defaultValue is ', defaultValue);
-      }
+
+
+      // let defaultValue = "";
+      // if (dimension === "base_explore.invoice_dt_date") {
+      //   defaultValue = "7 days";
+      // } else {
+      //   defaultValue = filtersFromRequest[title] || "";
+      // }
       
       const filterData = {
         dashboard_id: currentDashboardId,
@@ -226,7 +259,63 @@ export class DashboardService {
     const targetTitle = tileTitle || this.config.tileTitle;
     const tile = dashboard.dashboard_elements.find((el: any) => el.title === targetTitle);
     
-    const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id!));
+    const queryId = tile.query_id ?? tile.result_maker?.query_id;
+
+    if (!queryId) {
+      throw new Error(`No query_id found for tile titled "${tileTitle}"`);
+    }
+
+    const originalQuery = await this.sdk.ok(this.sdk.query(queryId));
+
+//     let queryId = tile.query_id ?? tile.result_maker?.query_id;
+
+// let originalQuery;
+
+// if (queryId) {
+//   originalQuery = await this.sdk.ok(this.sdk.query(queryId));
+// } else {
+//   const newQuery = await this.sdk.ok(
+//     this.sdk.create_query({
+//       model: 'supply_chain',
+//       view: 'all_vouchers_v1',
+//       fields: [
+//         'base_explore.business_unit_gl',
+//         'base_explore.voucher_id',
+//         'department_info.dept_description',
+//         'base_explore.voucher_line_num',
+//         'base_explore.distrib_line_num',
+//         'base_explore.invoice_id',
+//         'base_explore.invoice_dt_date',
+//         'base_explore.entered_dt_date',
+//         'base_explore.journal_date',
+//         'base_explore.account',
+//         'base_explore.deptid',
+//         'base_explore.product',
+//         'base_explore.project_id',
+//         'vendor_info.vendor_id',
+//         'vendor_info.vendor_name',
+//         'base_explore.unit_price',
+//         'base_explore.monetary_amount',
+//         'base_explore.pymnt_dt_date',
+//         'base_explore.po_id',
+//         'base_explore.item_id',
+//         'base_explore.non_po_cntrct',
+//         'base_explore.is_matchx'
+//       ],
+//       filters: {
+//         'base_explore.po_id': '',
+//         'department_info.dept_description': ''
+//       },
+//       sorts: ['base_explore.item_id desc'],
+//       limit: '500',
+//       column_limit: '50',
+//     })
+//   );
+
+//   originalQuery = newQuery;
+//   queryId = newQuery.id;
+// }
+
     
     // Add console.log for open_po case
     if (this.config.tileTitle === "Open PO Details") {

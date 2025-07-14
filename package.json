@@ -9,10 +9,14 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "@hello-pangea/dnd": "^18.0.1",
     "@looker/sdk": "^25.4.0",
     "@looker/sdk-node": "^25.4.0",
     "@looker/sdk-rtl": "^21.6.4",
-    "next": "15.2.2",
+    "install": "^0.13.0",
+    "next": "^15.2.2",
+    "npm": "^11.4.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
