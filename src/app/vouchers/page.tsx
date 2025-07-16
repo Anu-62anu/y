@@ -10,25 +10,20 @@ const DragHandleIcon = () => (
 
 // EditIcon component for chat editing
 const EditIcon = ({ onClick }: { onClick: () => void }) => (
-  <span className="cursor-pointer text-blue-500 hover:text-blue-700 ml-2" onClick={onClick}>
-    ✎
-  </span>
+  <span className="cursor-pointer text-blue-500 hover:text-blue-700 ml-2">✎</span>
 );
 
 // DeleteIcon component for chat deletion
 const DeleteIcon = ({ onClick }: { onClick: () => void }) => (
-  <span className="cursor-pointer text-red-500 hover:text-red-700 ml-2" onClick={onClick}>
-    ✕
-  </span>
+  <span className="cursor-pointer text-red-500 hover:text-red-700 ml-2">✕</span>
 );
-
 
 // Type definition for chatHistory
 interface ChatMessage {
   role: string;
   content: string;
   editable?: boolean;
-  index?: number; // Track the original index for replacement
+  index?: number;
 }
 
 export default function PurchaseOrderDashboard() {
@@ -37,11 +32,11 @@ export default function PurchaseOrderDashboard() {
   const [rightPanelLoading, setRightPanelLoading] = useState<boolean>(false);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<{ [key: string]: string }>({});
-  const [searchInputs, setSearchInputs] = useState<{ [key: string]: string }>({});
+  const [filters, setFilters] = useState<Record<string, string>>({}); // e.g., { "Po ID": "123,456" }
+  const [searchInputs, setSearchInputs] = useState<Record<string, string>>({});
   const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
   const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.count");
-  const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
+  const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({}); // e.g., { "Po ID": ["123", "456"] }
   const [currentDashboardId, setSelectedId] = useState<string | null>(null);
   const [isColumnSelectionExpanded, setIsColumnSelectionExpanded] = useState<boolean>(false);
   const [isFilterColumnSelectionExpanded, setIsFilterColumnSelectionExpanded] = useState<boolean>(false);
@@ -58,11 +53,102 @@ export default function PurchaseOrderDashboard() {
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
   const [showChat, setShowChat] = useState<boolean>(false);
   const [chatInput, setChatInput] = useState<string>("");
-  const [dateRangeStatus, setDateRangeStatus] = useState<{ [col: string]: boolean }>({});
+  const [dateRangeStatus, setDateRangeStatus] = useState<Record<string, boolean>>({});
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh");
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-  const [editIndex, setEditIndex] = useState<number | null>(null); // Track the index of the edited message
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [dashboardReady, setDashboardReady] = useState(false); // Track dashboard readiness
+
+  // Function to send message to iframe
+  const sendMessageToIframe = (message: any) => {
+    if (iframeRef.current?.contentWindow) {
+      const messageString = JSON.stringify(message);
+      console.log("Sending message to iframe:", messageString);
+      iframeRef.current.contentWindow.postMessage(
+        messageString,
+        "https://lookerdev-embed.northwell.edu"
+      );
+    } else {
+      console.error("Iframe contentWindow is not available.");
+    }
+  };
+
+  // Handle Apply Filters without reloading iframe
+  const handleApplyFiltersWithoutReload = () => {
+    
+    const filterParamsMap: Record<string, string> = {};
+    defaultFilters.forEach((filter) => {
+      const filterName = filter.name; // e.g., "Po ID", "Invoice Date"
+      const selectedValues = selectedFilterValues[filterName] || [];
+      if (selectedValues.length > 0) {
+        filterParamsMap[filterName] = selectedValues.join(", "); // Join for multi-select
+      }
+    });
+
+    console.log("Constructed filterParamsMap:", filterParamsMap);
+
+    if (!dashboardReady) {
+      console.warn("Dashboard not ready yet. Waiting for dashboard:loaded event.");
+      return;
+    }
+
+    if (Object.keys(filterParamsMap).length > 0 && iframeRef.current?.contentWindow) {
+      const message = {
+        type: "dashboard:run",
+        filters: filterParamsMap,
+      };
+      console.log("Sending message to iframe:", message);
+      sendMessageToIframe(message);
+    } else {
+      console.warn("No filters to apply or iframe not ready.");
+    }
+  };
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const allowedOrigin = "https://lookerdev-embed.northwell.edu";
+      if (event.origin !== allowedOrigin || !iframeRef.current || event.source !== iframeRef.current.contentWindow) {
+        console.log("Message ignored: Origin mismatch or invalid source", { origin: event.origin });
+        return;
+      }
+
+      let data;
+      try {
+        data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        console.log("Received message from iframe:", data);
+
+        switch (data.type) {
+          case "dashboard_ready":
+          case "dashboard:loaded":
+            console.log("Iframe is ready. Setting dashboardReady to true.");
+            setDashboardReady(true);
+            break;
+          case "dashboard:run:start":
+            console.log("Dashboard run started.");
+            setRightPanelLoading(true);
+            setLoadingMessage("Applying filters...");
+            break;
+          case "dashboard:run:complete":
+            console.log("Dashboard run completed with filters:", data.filters);
+            setRightPanelLoading(false);
+            setLoadingMessage(null);
+            break;
+          case "dashboard:filters:changed":
+            console.log("Filters applied successfully:", data.filters);
+            break;
+          default:
+            console.log("Unhandled message type:", data.type);
+        }
+      } catch (err) {
+        console.error("Failed to parse message data", err, { rawData: event.data });
+      }
+    };
+
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, []);
 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
@@ -86,9 +172,9 @@ export default function PurchaseOrderDashboard() {
         .filter((f: any) => f.title.toLowerCase().includes("date"))
         .map((f: any) => f.dimension);
       const initialStatus = dateCols.reduce((acc, col) => {
-        acc[col] = dateRangeStatus[col] || false; // Preserve existing state or default to false
+        acc[col] = dateRangeStatus[col] || false;
         return acc;
-      }, {} as { [col: string]: boolean });
+      }, {} as Record<string, boolean>);
       setDateRangeStatus(initialStatus);
     }
   }, [defaultFilters]);
@@ -122,7 +208,6 @@ export default function PurchaseOrderDashboard() {
         setLoading(true);
       }
       setError(null);
-
       const queryString = new URLSearchParams({
         measure: selectedMeasure,
         ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
@@ -188,11 +273,10 @@ export default function PurchaseOrderDashboard() {
           if (parsed.measure) setSelectedMeasure(parsed.measure);
         }
 
-        setLookerDashboardUrl(data.embedUrl);
+        setLookerDashboardUrl(
+          `${data.embedUrl}?${queryString.toString()}&embed_domain=http://localhost:3000&cache=0`
+        );
         setDefaultFilters(data.filters || []);
-        if (data.date_filter_counts) {
-          // Note: date_filter_counts is deprecated; use counts from filters directly
-        }
         if (data.dashboardId) {
           setSelectedId(data.dashboardId);
         }
@@ -241,36 +325,29 @@ export default function PurchaseOrderDashboard() {
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-
     let updatedChatHistory = [...chatHistory];
     if (editIndex !== null) {
-      // If editing an existing message (not just the last one), replace it at the editIndex
       updatedChatHistory[editIndex] = { role: "user", content: chatInput, editable: true, index: editIndex };
-      setEditIndex(null); // Reset editIndex after replacement
+      setEditIndex(null);
     } else if (chatHistory.length > 0 && chatHistory[chatHistory.length - 1].content === chatInput) {
-      // If editing the last message and no specific editIndex, replace it
       updatedChatHistory[chatHistory.length - 1] = { role: "user", content: chatInput, editable: true, index: chatHistory.length - 1 };
     } else {
-      // Add new message
       updatedChatHistory.push({ role: "user", content: chatInput, editable: true, index: chatHistory.length });
     }
     setChatHistory(updatedChatHistory);
     setLoadingMessage("Processing...");
-
     try {
       let finalInput = "";
       if (chatMode === "cumulative") {
-        // Process cumulative input with only the latest version of each query using index
         const userQueries = updatedChatHistory.filter((msg) => msg.role === "user");
         const latestQueries = new Map<number, string>();
         userQueries.forEach((msg) => {
-          latestQueries.set(msg.index!, msg.content); // Use index to track the latest version
+          latestQueries.set(msg.index!, msg.content);
         });
         finalInput = Array.from(latestQueries.values()).join(" ");
       } else {
         finalInput = chatInput;
       }
-
       setChatInput("");
       await fetchDashboard(false, false, false, false, true, finalInput);
     } catch (err) {
@@ -289,17 +366,13 @@ export default function PurchaseOrderDashboard() {
   const handleEditChat = (index: number) => {
     const editedMessage = chatHistory[index].content;
     setChatInput(editedMessage);
-    setEditIndex(index); // Set the index of the message being edited
+    setEditIndex(index);
     setTimeout(() => {
       if (chatInputRef.current) {
         chatInputRef.current.focus();
         chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length);
-      } else {
-        console.warn("chatInputRef is null, input cannot be focused.");
       }
     }, 0);
-
-    // Replace the original message with the edited version (will be updated on submit)
     setChatHistory((prev) => {
       const newHistory = [...prev];
       newHistory[index] = { role: "user", content: editedMessage, editable: true, index: index };
@@ -310,8 +383,7 @@ export default function PurchaseOrderDashboard() {
   // Handle deleting a chat message
   const handleDeleteChat = (index: number) => {
     setChatHistory((prev) => {
-      const newHistory = prev.filter((_, i) => i !== index); // Remove the message at the given index
-      // Reassign indices to maintain sequential order
+      const newHistory = prev.filter((_, i) => i !== index);
       return newHistory.map((msg, i) => ({ ...msg, index: i }));
     });
   };
@@ -320,33 +392,31 @@ export default function PurchaseOrderDashboard() {
   const handleEraseAll = () => {
     setChatHistory([]);
     setChatInput("");
-    setEditIndex(null); // Reset editIndex when clearing history
+    setEditIndex(null);
   };
 
   // Handle filter value change
   const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
+    console.log(`Filter value change: ${filterName} = ${value}, checked: ${isChecked}`);
     setSelectedFilterValues((prev) => {
       const currentValues = prev[filterName] || [];
       const filter = defaultFilters.find((f) => f.name === filterName);
       const isDateField = filter?.title.toLowerCase().includes("date");
       const isRangeMode = dateRangeStatus[filter?.dimension || ""];
-
       let updatedValues: string[];
       if (isDateField && isRangeMode) {
-        // In range mode, allow only one selection (radio or slider)
         updatedValues = isChecked ? [value] : [];
       } else {
-        // For most frequent dates or non-date fields, toggle selection
         updatedValues = isChecked
           ? [...currentValues, value]
           : currentValues.filter((v) => v !== value);
       }
-
       const updatedFilterValues = { ...prev, [filterName]: updatedValues };
       setFilters((prevFilters) => ({
         ...prevFilters,
         [filterName]: updatedValues.length > 0 ? updatedValues.join(", ") : "",
       }));
+      console.log("Updated selectedFilterValues:", updatedFilterValues);
       return updatedFilterValues;
     });
   };
@@ -355,7 +425,6 @@ export default function PurchaseOrderDashboard() {
   const handleSliderChange = (filterName: string, value: number) => {
     const filter = defaultFilters.find((f) => f.name === filterName);
     if (!filter || !dateRangeStatus[filter.dimension]) return;
-
     const rangeOptions = [
       "last 1 month",
       "last 4 months",
@@ -363,10 +432,8 @@ export default function PurchaseOrderDashboard() {
       "last 2 years",
       "last 5 years",
     ];
-    const thresholds = [0, 20, 40, 60, 80, 100]; // Corresponding to the slider positions
-    const selectedIndex = Math.floor(value / 20); // Nearest previous value based on slider position
+    const selectedIndex = Math.floor(value / 20);
     const selectedRange = rangeOptions[Math.min(selectedIndex, rangeOptions.length - 1)];
-
     handleFilterValueChange(filterName, selectedRange, true);
   };
 
@@ -497,7 +564,7 @@ export default function PurchaseOrderDashboard() {
     }));
   };
 
-  // Date Range Options (matching backend counts keys)
+  // Date Range Options
   const dateRangeOptions = [
     "last 1 month",
     "last 4 months",
@@ -770,12 +837,9 @@ export default function PurchaseOrderDashboard() {
                     <div className="mt-4">
                       <div className="flex gap-2 mb-4">
                         <button
-                          onClick={() => {
-                            setRightPanelLoading(true);
-                            setLoadingMessage("Applying filters");
-                            fetchDashboard(false, false, false, true);
-                          }}
+                          onClick={handleApplyFiltersWithoutReload}
                           className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                          disabled={!dashboardReady}
                         >
                           Apply Filters
                         </button>
@@ -952,7 +1016,6 @@ export default function PurchaseOrderDashboard() {
                 )}
               </div>
             </div>
-
             {/* Right Panel (Dashboard) */}
             <div className="w-[70%] overflow-y-auto relative">
               {rightPanelLoading && (
@@ -965,6 +1028,8 @@ export default function PurchaseOrderDashboard() {
               {error && <p style={{ color: "red" }}>{error}</p>}
               {lookerDashboardUrl && (
                 <iframe
+                  id="looker"
+                  ref={iframeRef}
                   src={lookerDashboardUrl}
                   title="Looker Dashboard"
                   width="100%"
