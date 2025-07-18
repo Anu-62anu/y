@@ -212,7 +212,7 @@ export async function POST(request: Request) {
     }
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
     console.log('dashboard is ',dashboard.id);
-    console.log('embed dashboard is ',dashboard);
+    // console.log('embed dashboard is ',dashboard);
     const defaultFilters = dashboard.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
       title: filter.title,
@@ -334,10 +334,10 @@ export async function POST(request: Request) {
      // await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
     return NextResponse.json({
       embedUrl,
-      filters: filtersWithValues,
+      filters: filtersWithValues || {},
       dashboardId: currentDashboardId,
       dashboardList: dashboardListForUI,
-      default_columns: default_columns,
+      default_columns: default_columns || [],
       date_filter_counts: filtersWithValues.reduce((acc, filter) => {
         if (filter.counts) acc[filter.dimension!] = filter.counts;
         return acc;
