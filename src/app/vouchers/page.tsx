@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { getEmbedSDK } from "@looker/embed-sdk";
 
+
 // Icon for drag handle
 const DragHandleIcon = () => (
   <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
@@ -57,6 +58,7 @@ export default function PurchaseOrderDashboard() {
   const [dateFilterCounts, setDateFilterCounts] = useState<{ [key: string]: { [key: string]: number } }>({});
   const [dashboardConnection, setDashboardConnection] = useState<any>(null);
   const dashboardRef = useRef<HTMLDivElement>(null);
+  const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
 
   // Initialize columnOrder when defaultColumns changes
   useEffect(() => {
@@ -188,6 +190,9 @@ export default function PurchaseOrderDashboard() {
           const initialSelected = data.filters.map((f: any) => f.dimension);
           setSelectedFilterColumns(initialSelected);
         }
+        if (data.filterNameMap) {
+          setFilterNameMap(data.filterNameMap); // Store globally
+        }
 
         const dateCols = data.filters
           .filter((f: any) => f.title.toLowerCase().includes("date"))
@@ -214,41 +219,57 @@ export default function PurchaseOrderDashboard() {
     }
   };
 
-  // Apply filters dynamically using Embed SDK
   const applyFilters = async () => {
-    setRightPanelLoading(true);
-    setLoadingMessage("Applying filters...");
+  setRightPanelLoading(true);
+  setLoadingMessage("Applying filters...");
 
-    try {
-      const formattedFilters: Record<string, string> = {};
+  try {
+    // We'll collect final filters as dimension -> value
+    const finalFilters: Record<string, string> = {};
 
-      Object.entries(selectedFilterValues).forEach(([filterName, values]) => {
-        if (values.length > 0) {
-          formattedFilters[filterName] = values.join(", ");
+    // Step 1: Process checkbox selections (from selectedFilterValues)
+    Object.entries(selectedFilterValues).forEach(([filterLabel, values]) => {
+      if (values.length > 0) {
+        // Convert UI label (e.g., "Po ID") to Looker dimension (e.g., base_explore.po_id)
+        console.log('filternamemap is ',filterNameMap);
+        const dimension = filterNameMap[filterLabel];
+        if (dimension) {
+          finalFilters[dimension] = values.join(", ");
+        } else {
+          console.warn(`No dimension found for filter label: ${filterLabel}`);
         }
-      });
-
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value && !formattedFilters[key]) {
-          formattedFilters[key] = value;
-        }
-      });
-
-      if (dashboardConnection?.dashboard) {
-        await dashboardConnection.dashboard.updateFilters(formattedFilters);
-        await dashboardConnection.dashboard.run();
-        console.log("Filters applied:", formattedFilters);
-      } else {
-        console.warn("Dashboard connection not ready for filter update");
       }
-    } catch (err) {
-      console.error("Error applying filters:", err);
-      setError("Failed to apply filters.");
-    } finally {
-      setRightPanelLoading(false);
-      setLoadingMessage(null);
+    });
+
+    // Step 2: Process text input filters (from filters state)
+    Object.entries(filters).forEach(([filterLabel, value]) => {
+      if (value && !finalFilters[filterLabel]) {
+        const dimension = filterNameMap[filterLabel];
+        if (dimension) {
+          finalFilters[dimension] = value;
+        }
+      }
+    });
+
+    console.log("🎯 Applying filters by dimension:", finalFilters);
+
+    // Apply using Embed SDK
+    if (dashboardConnection && typeof dashboardConnection.updateFilters === 'function') {
+      await dashboardConnection.updateFilters(finalFilters); // Send actual field names
+      await dashboardConnection.run();
+      console.log("✅ Filters applied successfully!");
+    } else {
+      console.warn(" Dashboard connection not ready");
+      throw new Error("Dashboard API unavailable");
     }
-  };
+  } catch (err) {
+    console.error(" Error applying filters:", err);
+    setError("Failed to apply filters.");
+  } finally {
+    setRightPanelLoading(false);
+    setLoadingMessage(null);
+  }
+};
 
   // Handle chat submission
   const handleChatSubmit = async (e: React.FormEvent) => {
@@ -327,7 +348,7 @@ export default function PurchaseOrderDashboard() {
           .createDashboardWithId(currentDashboardId!)
           .withParams({
             _theme: JSON.stringify({
-              show_filters_bar: false,
+             // show_filters_bar: false, // to hide filter bar in dashboard
             }),
           })
           .withDynamicIFrameHeight()
@@ -356,6 +377,19 @@ export default function PurchaseOrderDashboard() {
           })
           .build()
           .connect();
+          setTimeout(() => {
+            const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+            if (iframe) {
+              console.log("✅ Forcing iframe height after connect()");
+              iframe.style.setProperty("width", "100%", "important");
+              iframe.style.setProperty("min-height", "800px", "important");
+              iframe.style.setProperty("height", "800px", "important");
+              iframe.style.setProperty("display", "block", "important");
+              iframe.style.setProperty("overflow", "hidden", "important");
+              iframe.style.setProperty("border", "none", "important");
+            }
+          }, 1500);
+ 
 
         setDashboardConnection(connection);
         console.log("Dashboard connected successfully");
@@ -369,9 +403,14 @@ export default function PurchaseOrderDashboard() {
     initEmbedDashboard();
 
     return () => {
-      if (dashboardConnection) {
-        dashboardConnection.disconnect();
-      }
+      // if (dashboardConnection) {
+      //   dashboardConnection.disconnect();
+      // }
+      console.log("dashboardConnection:", dashboardConnection);
+      if (dashboardConnection && dashboardConnection._connection) {
+      // The actual postMessage connection is usually under ._connection
+      dashboardConnection._connection.disconnect();
+  }
     };
   }, [lookerDashboardUrl, currentDashboardId]);
 
