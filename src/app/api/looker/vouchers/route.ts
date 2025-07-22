@@ -1,3 +1,4 @@
+
 import { query, update_dashboard_layout } from '@looker/sdk';
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
@@ -14,8 +15,8 @@ class EnvConfig extends NodeSettings {
   }
   readConfig(): IApiSection {
     return {
-      client_id: process.env.LOOKER_EMBED_CLIENT_ID!,
-      client_secret: process.env.LOOKER_EMBED_CLIENT_SECRET!,
+      client_id: process.env.LOOKERSDK_CLIENT_ID!,
+      client_secret: process.env.LOOKERSDK_CLIENT_SECRET!,
     };
   }
 }
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
     const { searchParams } = new URL(request.url);
     console.log('Received Query Params:', Object.fromEntries(searchParams));
     const selectedMeasure = searchParams.get("measure") || "base_explore.count";
-    const originalDashboardId = "15"; //'8';
+    const originalDashboardId = "210" //  "15"; //'8';
     let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
     const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
     const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
@@ -135,7 +136,7 @@ export async function POST(request: Request) {
     const chatInput = searchParams.get("chat_input") || "";
     const selectedDashboardId = searchParams.get("selected_dashboard_id");
     let filtersFromRequest = Object.fromEntries(searchParams.entries());
-    const targetFolderId = "17";
+    const targetFolderId = "30" // "17";
     const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
     const dateRangeStatusRaw = searchParams.get("date_range_status");
 
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
     const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
     const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(originalDashboardId, "Voucher");
     const selectedColumns = searchParams.getAll("columns") || default_columns;
-    const orig_dashboard = await sdk.ok(sdk.dashboard(originalDashboardId));
+    const orig_dashboard = await sdk.ok(sdk.dashboard(originalDashboardId)); // virGuc2Ibr64MPqoFfzBWW
     const orig_defaultFilters = orig_dashboard.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
       title: filter.title,
@@ -341,7 +342,8 @@ export async function POST(request: Request) {
       date_filter_counts: filtersWithValues.reduce((acc, filter) => {
         if (filter.counts) acc[filter.dimension!] = filter.counts;
         return acc;
-      }, {} as Record<string, Record<string, number>>)
+      }, {} as Record<string, Record<string, number>>),
+      filterNameMap: nameToDimensionMap,
     }, { status: 200 });
   } catch (error: any) {
     console.error("Error:", error);
