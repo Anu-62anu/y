@@ -4,7 +4,6 @@ import { useEffect, useState, useRef } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { getEmbedSDK } from "@looker/embed-sdk";
 
-
 // Icon for drag handle
 const DragHandleIcon = () => (
   <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
@@ -224,44 +223,44 @@ export default function PurchaseOrderDashboard() {
   setLoadingMessage("Applying filters...");
 
   try {
-    // We'll collect final filters as dimension -> value
-    const finalFilters: Record<string, string> = {};
+      const finalFilters: Record<string, string> = {};
 
-    // Step 1: Process checkbox selections (from selectedFilterValues)
-    Object.entries(selectedFilterValues).forEach(([filterLabel, values]) => {
-      if (values.length > 0) {
-        // Convert UI label (e.g., "Po ID") to Looker dimension (e.g., base_explore.po_id)
-        console.log('filternamemap is ',filterNameMap);
-        const dimension = filterNameMap[filterLabel];
-        if (dimension) {
-          finalFilters[dimension] = values.join(", ");
-        } else {
-          console.warn(`No dimension found for filter label: ${filterLabel}`);
+      Object.entries(selectedFilterValues).forEach(([filterLabel, values]) => {
+        if (values.length > 0) {
+          const dimension = filterNameMap[filterLabel];
+          if (dimension) {
+            // finalFilters[dimension] = values.join(", ");
+            finalFilters[filterLabel] = values.join(", ");
+          } else {
+            console.warn(`No dimension found for filter label: ${filterLabel}`);
+          }
         }
+      });
+
+      // Object.entries(filters).forEach(([filterLabel, value]) => {
+      //   if (value && !finalFilters[filterLabel]) {
+      //     const dimension = filterNameMap[filterLabel];
+      //     if (dimension) {
+      //       finalFilters[dimension] = value;
+      //     }
+      //   }
+      // });
+
+      console.log("Applying filters by dimension:", finalFilters);
+      if (!dashboardConnection) {
+    console.error("Dashboard connection not established yet!");
+    return; // Exit if connection is not ready
+  }
+
+      if (dashboardConnection  && dashboardConnection !== null) {
+        console.log('just before update filtes');
+        await dashboardConnection.updateFilters(finalFilters);
+        await dashboardConnection.run(); // Force data refresh
+        console.log(" Filters applied successfully with forced refresh!");
+      } else {
+        console.warn(" Dashboard connection not ready");
+        throw new Error("Dashboard API unavailable");
       }
-    });
-
-    // Step 2: Process text input filters (from filters state)
-    Object.entries(filters).forEach(([filterLabel, value]) => {
-      if (value && !finalFilters[filterLabel]) {
-        const dimension = filterNameMap[filterLabel];
-        if (dimension) {
-          finalFilters[dimension] = value;
-        }
-      }
-    });
-
-    console.log("🎯 Applying filters by dimension:", finalFilters);
-
-    // Apply using Embed SDK
-    if (dashboardConnection && typeof dashboardConnection.updateFilters === 'function') {
-      await dashboardConnection.updateFilters(finalFilters); // Send actual field names
-      await dashboardConnection.run();
-      console.log("✅ Filters applied successfully!");
-    } else {
-      console.warn(" Dashboard connection not ready");
-      throw new Error("Dashboard API unavailable");
-    }
   } catch (err) {
     console.error(" Error applying filters:", err);
     setError("Failed to apply filters.");
@@ -361,6 +360,9 @@ export default function PurchaseOrderDashboard() {
             console.log("Dashboard loaded.");
             setRightPanelLoading(false);
           })
+          .on("dashboard:filters:changed", (filters) => {
+          console.log("Dashboard filters updated to:", filters);
+        })
           .on("page:properties:changed", ({ height }) => {
             console.log("page:properties:changed event fired with height:", height);
             if (height && height > 100 && dashboardRef.current) {
@@ -403,14 +405,13 @@ export default function PurchaseOrderDashboard() {
     initEmbedDashboard();
 
     return () => {
-      // if (dashboardConnection) {
-      //   dashboardConnection.disconnect();
-      // }
-      console.log("dashboardConnection:", dashboardConnection);
+      // Disconnect the previous dashboard connection when component unmounts
+      // or when currentDashboardId/lookerDashboardUrl changes causing re-initialization
       if (dashboardConnection && dashboardConnection._connection) {
-      // The actual postMessage connection is usually under ._connection
-      dashboardConnection._connection.disconnect();
-  }
+        console.log("Disconnecting previous dashboard connection.");
+        dashboardConnection._connection.disconnect();
+      }
+      setDashboardConnection(null); // Clear the state
     };
   }, [lookerDashboardUrl, currentDashboardId]);
 
