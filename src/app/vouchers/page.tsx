@@ -219,8 +219,8 @@ export default function PurchaseOrderDashboard() {
   };
 
   const applyFilters = async () => {
-    setRightPanelLoading(true);
-    setLoadingMessage("Applying filters...");
+    // setRightPanelLoading(true);
+    // setLoadingMessage("Applying filters...");
 
     try {
       const finalFilters: Record<string, string> = {};
