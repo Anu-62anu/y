@@ -218,49 +218,55 @@ export default function PurchaseOrderDashboard() {
     }
   };
 
-  const applyFilters = async () => {
-    // setRightPanelLoading(true);
-    // setLoadingMessage("Applying filters...");
+const applyFilters = async () => {
+  try {
+    const allFilterLabels = Object.keys(filterNameMap);
 
-    try {
-      const finalFilters: Record<string, string> = {};
+  // Build filter update: set to value or empty if not selected
+  const finalFilters : Record<string, string> = {};
+  allFilterLabels.forEach(label => {
+    const values = selectedFilterValues[label] || [];
+    finalFilters[label] = (values.length > 0) ? values.join(", ") : "";
+  });
+    console.log("Applying filters:", finalFilters);
 
-      Object.entries(selectedFilterValues).forEach(([filterLabel, values]) => {
-        if (values.length > 0) {
-          const dimension = filterNameMap[filterLabel];
-          if (dimension) {
-            finalFilters[filterLabel] = values.join(", ");
-          } else {
-            console.warn(`No dimension found for filter label: ${filterLabel}`);
-          }
-        }
-      });
-
-      console.log("Applying filters by dimension:", finalFilters);
-      if (!dashboardConnection) {
-        console.error("Dashboard connection not established yet!");
-        return;
-      }
-
-      console.log('dashboard connection is ', dashboardConnection);
-
-      if (dashboardConnection && dashboardConnection !== null) {
-        console.log('just before update filters');
-        await dashboardConnection.updateFilters(finalFilters);
-        await dashboardConnection.run();
-        console.log("Filters applied successfully with forced refresh!");
-      } else {
-        console.warn("Dashboard connection not ready");
-        throw new Error("Dashboard API unavailable");
-      }
-    } catch (err) {
-      console.error("Error applying filters:", err);
-      setError("Failed to apply filters.");
-    } finally {
-      setRightPanelLoading(false);
-      setLoadingMessage(null);
+    if (!dashboardConnection) {
+      console.error("Dashboard connection not established yet!");
+      setError("Dashboard is not ready.");
+      return;
     }
-  };
+
+    console.log("Updating filters on dashboard...");
+    await dashboardConnection.updateFilters(finalFilters);
+    await dashboardConnection.run(); // force re-run with new filters
+
+    console.log("Filters applied successfully!");
+  } catch (err) {
+    console.error("Error applying filters:", err);
+    setError("Failed to apply filters.");
+  } finally {
+    setRightPanelLoading(false);
+    setLoadingMessage(null);
+  }
+};
+
+const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
+  const updatedFilters: Record<string, string> = {};
+  const updatedSelectedFilterValues: Record<string, string[]> = {};
+
+  Object.entries(dashboardFilters).forEach(([filterName, value]) => {
+    updatedFilters[filterName] = value;
+
+    updatedSelectedFilterValues[filterName] = value
+      ? value.split(",").map((v: string) => v.trim())
+      : [];
+  });
+
+  setFilters(updatedFilters);
+  setSelectedFilterValues(updatedSelectedFilterValues);
+  console.log("Synced filters from dashboard:", updatedFilters);
+};
+
 
   // Handle chat submission
   const handleChatSubmit = async (e: React.FormEvent) => {
@@ -328,6 +334,7 @@ export default function PurchaseOrderDashboard() {
 
     const url = new URL(lookerDashboardUrl);
     const hostUrl = `${url.protocol}//${url.hostname}`;
+    console.log("Host URL:", hostUrl);
 
     const setupConnection = (connection: any) => {
       const runButton = document.querySelector('#run');
@@ -342,16 +349,21 @@ export default function PurchaseOrderDashboard() {
       try {
         console.log("Initializing dashboard with URL:", lookerDashboardUrl, "and ID:", currentDashboardId);
         const embedSDK = getEmbedSDK();
-        embedSDK.init(hostUrl);
+        try {
+            embedSDK.init(hostUrl);
+          } catch (err) {
+            console.error("Error initializing Embed SDK:", err);
+          }
 
         const connection = await embedSDK
-          .createDashboardWithId(currentDashboardId!)
+          .createDashboardWithId(currentDashboardId)
+          .appendTo('#dashboard')
           .withParams({
             _theme: JSON.stringify({
               // show_filters_bar: false,
             }),
           })
-          .appendTo('#dashboard')
+          
           .withDynamicIFrameHeight()
           .on("dashboard:run:start", () => {
             console.log("Dashboard running...");
@@ -363,6 +375,8 @@ export default function PurchaseOrderDashboard() {
           })
           .on("dashboard:filters:changed", (filters) => {
             console.log("Dashboard filters updated to:", filters);
+            syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
+
           })
           .on("page:properties:changed", ({ height }) => {
             console.log("page:properties:changed event fired with height:", height);
@@ -383,15 +397,13 @@ export default function PurchaseOrderDashboard() {
 
         setDashboardConnection(connection);
 
-        console.log('pageType:', connection.getPageType());
-
-        if (connection.getPageType() === 'dashboards') {
+          if (connection.getPageType() === 'dashboards') {
           await connection.asDashboardConnection().run();
         }
         setTimeout(() => {
           const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
           if (iframe) {
-            console.log("✅ Forcing iframe height after connect()");
+            console.log("Forcing iframe height after connect()");
             iframe.style.setProperty("width", "100%", "important");
             iframe.style.setProperty("min-height", "800px", "important");
             iframe.style.setProperty("height", "800px", "important");
