@@ -235,6 +235,7 @@ const applyFilters = async () => {
       setError("Dashboard is not ready.");
       return;
     }
+    console.log('dashboard connection is ',dashboardConnection);
 
     console.log("Updating filters on dashboard...");
     await dashboardConnection.updateFilters(finalFilters);
@@ -250,7 +251,8 @@ const applyFilters = async () => {
   }
 };
 
-const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
+
+  const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
   const updatedFilters: Record<string, string> = {};
   const updatedSelectedFilterValues: Record<string, string[]> = {};
 
