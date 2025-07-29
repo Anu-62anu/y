@@ -211,8 +211,34 @@ export async function POST(request: Request) {
     if (!allowedMeasures.includes(selectedMeasure)) {
       throw new Error(`Invalid measure: ${selectedMeasure}`);
     }
+    
     const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-    console.log('dashboard is ',dashboard.id);
+// console.log(' original dashboard is ', dashboard); // Still good to see the full dashboard object
+
+// console.log("--- Printing Result Maker for 'Voucher' element ---");
+
+if (dashboard && dashboard.dashboard_elements) {
+  // Find the element with the title 'Voucher'
+  const voucherElement = dashboard.dashboard_elements.find(
+    (element) => element.title === 'Voucher'
+  );
+
+  if (voucherElement) {
+    console.log(`\nFound element: '${voucherElement.title}' (ID: ${voucherElement.id || 'N/A'})`);
+    if (voucherElement.result_maker) {
+      // console.log('listeners are ');
+      // console.log(voucherElement.result_maker.filterables?.[0]?.listen);
+    } else {
+      console.log("The 'Voucher' element has no result_maker.");
+    }
+  } else {
+    console.log("No dashboard element with title 'Voucher' found.");
+  }
+} else {
+  console.log("Dashboard object or dashboard_elements array not found.");
+}
+
+
     // console.log('embed dashboard is ',dashboard);
     const defaultFilters = dashboard.dashboard_filters?.map((filter: any) => ({
       name: filter.name,
@@ -328,11 +354,14 @@ export async function POST(request: Request) {
     const queryParams = filterParams ? `?${filterParams}` : '';
     console.log('queryParams ', queryParams);
 
-    const embedUrl = `https://lookerdev-embed.northwell.edu/embed/dashboards/ ${currentDashboardId}${queryParams}`;
+    const embedUrl = `https://lookerdev-embed.northwell.edu/embed/dashboards/${currentDashboardId}/${queryParams}`;
     console.log('embedUrl is ', embedUrl);
     const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
     const dashboardListForUI = dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
      // await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
+
+    //  console.log('filterNamemap is ',nameToDimensionMap);
+
     return NextResponse.json({
       embedUrl,
       filters: filtersWithValues || {},
@@ -345,6 +374,8 @@ export async function POST(request: Request) {
       }, {} as Record<string, Record<string, number>>),
       filterNameMap: nameToDimensionMap,
     }, { status: 200 });
+
+    
   } catch (error: any) {
     console.error("Error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
