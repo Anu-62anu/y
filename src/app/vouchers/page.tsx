@@ -11,12 +11,12 @@ console.log('is_embed, ',IS_EMBED, ' embed is ',process.env.NEXT_PUBLIC_EMBED);
 
 // Icon for drag handle
 const DragHandleIcon = () => (
-  <span className="cursor-move text-gray-500 hover:text-gray-700">☰</span>
+  <span className="drag-handle-icon">☰</span>
 );
 
 // EditIcon component for chat editing
 const EditIcon = ({ onClick }: { onClick: () => void }) => (
-  <span className="cursor-pointer text-blue-500 hover:text-blue-700 ml-2" onClick={onClick}>
+  <span className="edit-icon" onClick={onClick}>
     ✎
   </span>
 );
@@ -40,7 +40,7 @@ const BarChartComponent = ({
 
 // DeleteIcon component for chat deletion
 const DeleteIcon = ({ onClick }: { onClick: () => void }) => (
-  <span className="cursor-pointer text-red-500 hover:text-red-700 ml-2" onClick={onClick}>
+  <span className="delete-icon" onClick={onClick}>
     ✕
   </span>
 );
