@@ -587,6 +587,35 @@
   cursor: pointer;
 }
 
+/* Drag handle styling */
+.drag-handle-icon {
+  cursor: move;
+  color: #6b7280; /* Tailwind: text-gray-500 */
+}
+.drag-handle-icon:hover {
+  color: #374151; /* Tailwind: text-gray-700 */
+}
+
+/* Edit icon styling */
+.edit-icon {
+  cursor: pointer;
+  color: #3b82f6; /* Tailwind: text-blue-500 */
+  margin-left: 0.5rem; /* Tailwind: ml-2 */
+}
+.edit-icon:hover {
+  color: #1d4ed8; /* Tailwind: text-blue-700 */
+}
+
+/* Delete icon styling */
+.delete-icon {
+  cursor: pointer;
+  color: #ef4444; /* Tailwind: text-red-500 */
+  margin-left: 0.5rem;
+}
+.delete-icon:hover {
+  color: #b91c1c; /* Tailwind: text-red-700 */
+}
+
 .list-disc {
   list-style-type: disc;
 }
