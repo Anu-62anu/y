@@ -443,105 +443,100 @@ export default function PurchaseOrderDashboard() {
 
   // Initialize Embed SDK
   useEffect(() => {
-    if (!lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
-    const url = new URL(lookerDashboardUrl);
-    const hostUrl = `${url.protocol}//${url.hostname}`;
-    console.log("Host URL:", hostUrl);
-    const setupConnection = (connection: any) => {
-      const runButton = document.querySelector('#run');
-      if (runButton) {
-        runButton.addEventListener('click', () => {
-          connection.asDashboardConnection().run();
-        });
-      }
-    };
+  // Only embed dashboard when in View Mode
+  if (editMode || !lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
 
+  const url = new URL(lookerDashboardUrl);
+  const hostUrl = `${url.protocol}//${url.hostname}`;
+  console.log("Host URL:", hostUrl);
 
+  const setupConnection = (connection: any) => {
+    const runButton = document.querySelector('#run');
+    if (runButton) {
+      runButton.addEventListener('click', () => {
+        connection.asDashboardConnection().run();
+      });
+    }
+  };
 
-    const initEmbedDashboard = async () => {
+  const initEmbedDashboard = async () => {
+    try {
+      const embedSDK = getEmbedSDK();
       try {
-        console.log("Initializing dashboard with URL:", lookerDashboardUrl, "and ID:", currentDashboardId);
-        const embedSDK = getEmbedSDK();
-        try {
-            embedSDK.init(hostUrl);
-          } catch (err) {
-            console.error("Error initializing Embed SDK:", err);
-          }
-        const connection = await embedSDK
-          .createDashboardWithId(currentDashboardId)
-          .appendTo('#dashboard')
-          .withParams({
-            _theme: JSON.stringify({
-              // show_filters_bar: false,
-            }),
-          })
-          .withDynamicIFrameHeight()
-          .on("dashboard:run:start", () => {
-            console.log("Dashboard running...");
-            setRightPanelLoading(true);
-          })
-          .on("dashboard:run:complete", () => {
-            console.log("Dashboard loaded.");
-            setRightPanelLoading(false);
-          })
-          .on("dashboard:filters:changed", (filters) => {
-            console.log("Dashboard filters updated to:", filters);
-            syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
-          })
-          .on("page:properties:changed", ({ height }) => {
-            console.log("page:properties:changed event fired with height:", height);
-            if (height && height > 100 && dashboardRef.current) {
-              const iframe = dashboardRef.current.querySelector("iframe") as HTMLIFrameElement;
-              if (iframe) {
-                iframe.style.height = `${height}px`;
-                console.log("Set iframe height to:", height);
-              }
-            }
-          })
-          .on("dashboard:render:fail", (error: Error) => {
-            console.error("Dashboard render failed:", error);
-            setError("Failed to render dashboard.");
-          })
-          .build()
-          .connect();
-          console.log('connection is ',connection);
-        setDashboardConnection(connection);
-          if (connection.getPageType() === 'dashboards') {
-          await connection.asDashboardConnection().run();
-        }
-        setTimeout(() => {
-          const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
-          if (iframe) {
-            console.log("Forcing iframe height after connect()");
-            iframe.style.setProperty("width", "100%", "important");
-            iframe.style.setProperty("min-height", "800px", "important");
-            iframe.style.setProperty("height", "800px", "important");
-            iframe.style.setProperty("display", "block", "important");
-            iframe.style.setProperty("overflow", "hidden", "important");
-            iframe.style.setProperty("border", "none", "important");
-          }
-        }, 1500);
-         setupConnection(connection);
-        console.log("Dashboard connected successfully");
+        embedSDK.init(hostUrl);
       } catch (err) {
-        console.error("Error connecting to dashboard:", err);
-        setError("Failed to connect to dashboard.");
+        console.error("Error initializing Embed SDK:", err);
       }
-    };
 
+      const appliedFilters: Record<string, string> = {};
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value.trim()) appliedFilters[key] = value;
+      });
 
+      const connection = await embedSDK
+        .createDashboardWithId(currentDashboardId)
+        .appendTo('#dashboard')
+        .withParams({
+          _theme: JSON.stringify({}),
+          ...appliedFilters, // <-- Pass previously applied filters
+        })
+        .withDynamicIFrameHeight()
+        .on("dashboard:run:start", () => setRightPanelLoading(true))
+        .on("dashboard:run:complete", () => setRightPanelLoading(false))
+        .on("dashboard:filters:changed", (filters) => {
+          syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
+        })
+        .on("page:properties:changed", ({ height }) => {
+          const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+          if (height && height > 100 && iframe) {
+            iframe.style.height = `${height}px`;
+          }
+        })
+        .on("dashboard:render:fail", (error: Error) => {
+          console.error("Dashboard render failed:", error);
+          setError("Failed to render dashboard.");
+        })
+        .build()
+        .connect();
 
-    if (dashboardRef.current) dashboardRef.current.innerHTML = "";
-    initEmbedDashboard();
-    return () => {
-      if (dashboardConnection && dashboardConnection._connection) {
-        console.log("Disconnecting previous dashboard connection.");
-        dashboardConnection._connection.disconnect();
+      setDashboardConnection(connection);
+
+      if (connection.getPageType() === 'dashboards') {
+        await connection.asDashboardConnection().run();
       }
-      setDashboardConnection(null);
-    };
 
-  }, [lookerDashboardUrl, currentDashboardId]);
+      setTimeout(() => {
+        const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+        if (iframe) {
+          iframe.style.setProperty("width", "100%", "important");
+          iframe.style.setProperty("min-height", "800px", "important");
+          iframe.style.setProperty("height", "800px", "important");
+          iframe.style.setProperty("display", "block", "important");
+          iframe.style.setProperty("overflow", "hidden", "important");
+          iframe.style.setProperty("border", "none", "important");
+        }
+      }, 1500);
+
+      setupConnection(connection);
+    } catch (err) {
+      console.error("Error connecting to dashboard:", err);
+      setError("Failed to connect to dashboard.");
+    }
+  };
+
+  // Clear previous dashboard
+  if (dashboardRef.current) dashboardRef.current.innerHTML = "";
+
+  initEmbedDashboard();
+
+  return () => {
+    if (dashboardConnection && dashboardConnection._connection) {
+      console.log("Disconnecting previous dashboard connection.");
+      dashboardConnection._connection.disconnect();
+    }
+    setDashboardConnection(null);
+  };
+}, [lookerDashboardUrl, currentDashboardId, editMode]);
 
   // Handle filter value change
   const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
