@@ -415,7 +415,7 @@ export class DashboardService {
             view: this.config.explore,
             fields: [dimension, selectedMeasure],
             sorts: [`${selectedMeasure} desc`],
-            limit: this.config.limitResults || "5",
+            limit: 15,
           };
 
           // Add base filters if configured (for open_po)
@@ -439,8 +439,9 @@ export class DashboardService {
           // Filter out 'null (0)' for vouchers case
           const formattedValues = allValues
             .map(({ value, count }) => `${value} (${count})`)
-            .filter(val => this.config.tileTitle === "Voucher" ? val !== 'null (0)' : true);
-          
+            .filter(val => this.config.tileTitle === "Voucher" ? val !== 'null (0)' : true)
+            .slice(0, Number(this.config.limitResults) || 5); // Get top 5 non-null
+            
           return { dimension, values: formattedValues };
         } catch (error) {
           console.error(`Error fetching values for ${dimension}:`, error);
