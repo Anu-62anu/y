@@ -308,11 +308,6 @@ export default function PurchaseOrderDashboard() {
     setLoadingMessage(null);
   }
 };
-
-
-
-
-
   const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
   const updatedFilters: Record<string, string> = {};
   const updatedSelectedFilterValues: Record<string, string[]> = {};
@@ -845,7 +840,7 @@ export default function PurchaseOrderDashboard() {
 
       {editMode ? (
         // Edit Mode - Full Width Panel
-        <div className="w-full">
+        <div className="w-full h-screen flex flex-col">
           {/* Measure Selector */}
           <div className="filter-section">
             <label className="filter-title">
@@ -865,100 +860,102 @@ export default function PurchaseOrderDashboard() {
             </label>
           </div>
 
-          {/* Column Selection with Drag-and-Drop */}
-          <div className="filter-section">
-            <h2 className="filter-title mb-2">Select Columns for Dashboard</h2>
-            <DragDropContext onDragEnd={onDragEnd}>
-              <Droppable droppableId="columns">
-                {(provided) => (
-                  <div
-                    {...provided.droppableProps}
-                    ref={provided.innerRef}
-                    className="drag-drop-container"
-                  >
-                    {columnOrder.map((column, index) => (
-                      <Draggable key={column} draggableId={column} index={index}>
-                        {(provided, snapshot) => (
-                          <div
-                            ref={provided.innerRef}
-                            {...provided.draggableProps}
-                            className={`draggable-item ${snapshot.isDragging ? "draggable-item-dragging" : ""}`}
-                          >
+          <div className="flex gap-6 flex-1">
+            {/* Column Selection with Drag-and-Drop */}
+            <div className="filter-section flex-1">
+              <h2 className="filter-title mb-2">Select Columns for Dashboard</h2>
+              <DragDropContext onDragEnd={onDragEnd}>
+                <Droppable droppableId="columns">
+                  {(provided) => (
+                    <div
+                      {...provided.droppableProps}
+                      ref={provided.innerRef}
+                      className="drag-drop-container"
+                    >
+                      {columnOrder.map((column, index) => (
+                        <Draggable key={column} draggableId={column} index={index}>
+                          {(provided, snapshot) => (
                             <div
-                              {...provided.dragHandleProps}
-                              className="drag-handle"
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              className={`draggable-item ${snapshot.isDragging ? "draggable-item-dragging" : ""}`}
                             >
-                              <DragHandleIcon />
+                              <div
+                                {...provided.dragHandleProps}
+                                className="drag-handle"
+                              >
+                                <DragHandleIcon />
+                              </div>
+                              <label className="flex items-center w-full">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedColumns.includes(column)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedColumns([...selectedColumns, column]);
+                                    } else {
+                                      setSelectedColumns(selectedColumns.filter((c) => c !== column));
+                                    }
+                                  }}
+                                  className="w-4 h-4"
+                                />
+                                <span className="ml-4">{column}</span>
+                              </label>
                             </div>
-                            <label className="flex items-center w-full">
-                              <input
-                                type="checkbox"
-                                checked={selectedColumns.includes(column)}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedColumns([...selectedColumns, column]);
-                                  } else {
-                                    setSelectedColumns(selectedColumns.filter((c) => c !== column));
-                                  }
-                                }}
-                                className="w-4 h-4"
-                              />
-                              <span className="ml-4">{column}</span>
-                            </label>
-                          </div>
-                        )}
-                      </Draggable>
-                    ))}
-                    {provided.placeholder}
-                  </div>
-                )}
-              </Droppable>
-            </DragDropContext>
-          </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {provided.placeholder}
+                    </div>
+                  )}
+                </Droppable>
+              </DragDropContext>
+            </div>
 
-          {/* Filter Column Selection */}
-          <div className="filter-section">
-            <h2 className="filter-title mb-2">Select Columns for Filters</h2>
-            <DragDropContext onDragEnd={onFilterDragEnd}>
-              <Droppable droppableId="filter-columns">
-                {(provided) => (
-                  <div
-                    {...provided.droppableProps}
-                    ref={provided.innerRef}
-                    className="drag-drop-container"
-                  >
-                    {filterColumnOrder.map((column, index) => (
-                      <Draggable key={column} draggableId={column} index={index}>
-                        {(provided, snapshot) => (
-                          <div
-                            ref={provided.innerRef}
-                            {...provided.draggableProps}
-                            className={`draggable-item ${snapshot.isDragging ? "draggable-item-dragging" : ""}`}
-                          >
+            {/* Filter Column Selection */}
+            <div className="filter-section flex-1">
+              <h2 className="filter-title mb-2">Select Columns for Filters</h2>
+              <DragDropContext onDragEnd={onFilterDragEnd}>
+                <Droppable droppableId="filter-columns">
+                  {(provided) => (
+                    <div
+                      {...provided.droppableProps}
+                      ref={provided.innerRef}
+                      className="drag-drop-container"
+                    >
+                      {filterColumnOrder.map((column, index) => (
+                        <Draggable key={column} draggableId={column} index={index}>
+                          {(provided, snapshot) => (
                             <div
-                              {...provided.dragHandleProps}
-                              className="drag-handle"
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              className={`draggable-item ${snapshot.isDragging ? "draggable-item-dragging" : ""}`}
                             >
-                              <DragHandleIcon />
+                              <div
+                                {...provided.dragHandleProps}
+                                className="drag-handle"
+                              >
+                                <DragHandleIcon />
+                              </div>
+                              <label className="flex items-center w-full">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedFilterColumns.includes(column)}
+                                  onChange={(e) => toggleFilterColumn(column, e.target.checked)}
+                                  className="w-4 h-4"
+                                />
+                                <span className="ml-4">{column}</span>
+                              </label>
                             </div>
-                            <label className="flex items-center w-full">
-                              <input
-                                type="checkbox"
-                                checked={selectedFilterColumns.includes(column)}
-                                onChange={(e) => toggleFilterColumn(column, e.target.checked)}
-                                className="w-4 h-4"
-                              />
-                              <span className="ml-4">{column}</span>
-                            </label>
-                          </div>
-                        )}
-                      </Draggable>
-                    ))}
-                    {provided.placeholder}
-                  </div>
-                )}
-              </Droppable>
-            </DragDropContext>
+                          )}
+                        </Draggable>
+                      ))}
+                      {provided.placeholder}
+                    </div>
+                  )}
+                </Droppable>
+              </DragDropContext>
+            </div>
           </div>
         </div>
       ) : (
