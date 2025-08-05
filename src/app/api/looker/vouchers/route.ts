@@ -1,172 +1,202 @@
-import { authenticate } from '../sdk-config';
-import { parseRequestParams, validateMeasure } from '../request-parser';
-import { processChatInput } from '../chat-handler';
-import { DashboardManager } from '../dashboard-manager';
+// vouchers/route.ts
+import { NextResponse } from 'next/server';
+import { sdk, authenticate } from '../sdk-config';
+import { DashboardService } from '../dashboardservice';
 import {
   buildNameToDimensionMap,
-  buildDimensionToNameMap,
+  createDimensionToNameMap,
   getDefaultFilterValues,
-  buildFiltersWithValues,
-  processFilters,
+  processCleanedFilters,
+  buildFinalFilters,
   buildFilterParamsMap,
-  buildQueryParams
+  buildEmbedUrl
 } from '../filter-utils';
-import { buildEmbedUrl, buildSuccessResponse, buildErrorResponse } from '../response-builder';
- 
+import { processDateFilters, extractDateFilterCounts } from '../date-utils';
+import { processChatInput } from '../chat-handler';
+import {
+  handleDashboardOperations,
+  validateMeasure,
+  getDashboardFilters,
+  getUniqueDimensions,
+  getFilterDimensions,
+  getDashboardListForUI
+} from '../dashboard-manager';
+import {
+  parseCommonRequestParams,
+  parseVouchersSpecificParams,
+  logRequestInfo
+} from '../request-parser';
+import {
+  buildSuccessResponse,
+  buildErrorResponse,
+  buildVouchersResponse
+} from '../response-builder';
+
 export async function POST(request: Request) {
-  console.log('________________________________________________________________________________________________________________');
- 
   try {
     await authenticate();
-   
+    
     const { searchParams } = new URL(request.url);
-    console.log('Received Query Params:', Object.fromEntries(searchParams));
-   
+    logRequestInfo(searchParams, request.url);
+
+    // Configuration constants
+    const originalDashboardId = '210';
+    const targetFolderId = "30";
+    const defaultMeasure = "base_explore.count";
+    const allowedMeasures = [
+      "base_explore.count",
+      "base_explore.total_amount",
+      "base_explore.total_quantity",
+      "base_explore.total_voucher_line_amount_exclude_freight",
+    ];
+
     // Parse request parameters
-    const params = parseRequestParams(searchParams);
-    validateMeasure(params.selectedMeasure);
-   
-    // Initialize dashboard manager
-    const dashboardManager = new DashboardManager();
-   
-    // Setup dashboard and get initial data
-    const { purchaseOrderFolderId, default_columns, filterNameMap } = await dashboardManager.setupDashboard(
-      params.targetFolderId,
-      params.originalDashboardId
+    const commonParams = parseCommonRequestParams(
+      searchParams,
+      originalDashboardId,
+      defaultMeasure,
+      []
     );
-    params.selectedColumns = searchParams.getAll("columns") || default_columns;
-   
-    // Get original dashboard filters and build mappings
-    const orig_defaultFilters = await dashboardManager.getDashboardFilters(params.originalDashboardId);
+    
+    const voucherParams = parseVouchersSpecificParams(searchParams);
+
+    // Validate measure
+    validateMeasure(commonParams.selectedMeasure, allowedMeasures);
+
+    // Initialize services
+    const dashboardService = new DashboardService(sdk, 'vouchers');
+    const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
+
+    // Get default configuration
+    const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
+      originalDashboardId,
+      "Voucher"
+    );
+    
+    const selectedColumns = commonParams.selectedColumns.length > 0 
+      ? commonParams.selectedColumns 
+      : default_columns;
+
+    // Get original dashboard filters for mapping
+    const orig_defaultFilters = await getDashboardFilters(sdk, originalDashboardId);
     const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
-    const dimensionToNameMap = buildDimensionToNameMap(nameToDimensionMap);
-   
-    // Process chat input if needed
-    const parsedParams = await processChatInput(params.chatStatus, params.chatInput, nameToDimensionMap);
-   
-    // Apply chat filters if available
-    if (parsedParams.apply_filters_status && parsedParams.filters) {
-      params.filtersFromRequest = { ...params.filtersFromRequest, ...parsedParams.filters };
-    }
-   
-    // Handle dashboard operations
-    let currentDashboardId = params.currentDashboardId;
-   
-    if (params.dashboardUpdateStatus) {
-      await dashboardManager.updateDashboard(
-        currentDashboardId,
-        params.originalDashboardId,
-        params.selectedColumns,
-        params.selectedFilterDimensions,
-        params.filtersFromRequest,
-        dimensionToNameMap
-      );
-    }
-   
-    if (params.dashboardSavedStatus) {
-      const customName = searchParams.get("dashboard_title");
-      if (!customName) throw new Error("Missing 'name' parameter");
-     
-      currentDashboardId = await dashboardManager.saveDashboardCopy(
-        currentDashboardId,
-        purchaseOrderFolderId,
-        customName
-      );
-     
-      await dashboardManager.updateDashboard(
-        currentDashboardId,
-        params.originalDashboardId,
-        params.selectedColumns,
-        params.selectedFilterDimensions,
-        params.filtersFromRequest,
-        dimensionToNameMap
-      );
-    }
-   
-    if (params.switchDashboardStatus && params.selectedDashboardId) {
-      currentDashboardId = params.selectedDashboardId;
-    }
-   
-    // Log dashboard elements for debugging
-    await dashboardManager.logDashboardElements(currentDashboardId);
-   
-    // Get current dashboard filters and process them
-    const defaultFilters = await dashboardManager.getDashboardFilters(currentDashboardId);
-    const uniqueDimensions = [...new Set(
-      defaultFilters
-        .map((filter) => filter.dimension)
-        .filter((dim): dim is string => dim !== null && dim !== undefined)
-    )];
-   
-    let filterDimensions: string[];
-    const rawParams = searchParams.getAll("filterDimensions");
-    if (rawParams.length > 0) {
-      filterDimensions = rawParams.filter((dim): dim is string => dim !== null && dim !== undefined);
-    } else {
-      filterDimensions = uniqueDimensions;
-    }
-   
+    const dimensionToNameMap = createDimensionToNameMap(nameToDimensionMap);
+
+    // Process chat input if present
+    const { parsedParams, updatedFilters } = await processChatInput(
+      voucherParams.chatStatus,
+      voucherParams.chatInput,
+      nameToDimensionMap,
+      commonParams.filtersFromRequest
+    );
+
+    // Handle dashboard operations (update, save, switch)
+    let currentDashboardId = await handleDashboardOperations(
+      dashboardService,
+      commonParams.currentDashboardId,
+      originalDashboardId,
+      selectedColumns,
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
+      dimensionToNameMap,
+      purchaseOrderFolderId,
+      {
+        dashboardUpdateStatus: commonParams.dashboardUpdateStatus,
+        dashboardSavedStatus: commonParams.dashboardSavedStatus,
+        switchDashboardStatus: commonParams.switchDashboardStatus,
+        selectedDashboardId: commonParams.selectedDashboardId,
+        customName: commonParams.customName
+      }
+    );
+
+    // Get current dashboard filters
+    const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
+    const uniqueDimensions = getUniqueDimensions(defaultFilters);
+    const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
+
     // Get filter values and date range counts
-    const dimensionValuesMap = await dashboardManager.getFilterValues(filterDimensions, params.selectedMeasure);
-    const dateRangeCountsMap = await dashboardManager.getDateRangeCounts(filterDimensions, params.selectedMeasure);
-   
-    const filtersWithValues = buildFiltersWithValues(defaultFilters, dimensionValuesMap, dateRangeCountsMap);
-   
-    // Process and build final filters
+    const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, commonParams.selectedMeasure);
+    const dateRangeCountsMap = await dashboardService.getDateRangeCounts(filterDimensions, commonParams.selectedMeasure);
+
+    // Build filters with values
+    const filtersWithValues = defaultFilters.map((filter: any) => {
+      const valueMatch = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
+      const countMatch = dateRangeCountsMap.find((d) => d.dimension === filter.dimension);
+      return {
+        ...filter,
+        values: valueMatch?.values || [],
+        ...(countMatch?.counts && { counts: countMatch.counts }),
+      };
+    });
+
+    // Process filters
     const defaultFilterValues = getDefaultFilterValues(defaultFilters);
-    const cleanedFilters = processFilters(
-      params.selectedFilterDimensions,
-      params.filtersFromRequest,
+    
+    // Process date filters first
+    const processedDateFilters = processDateFilters(
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
+      filterNameMap
+    );
+
+    // Process all other filters
+    const cleanedFilters = processCleanedFilters(
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
       filterNameMap,
       nameToDimensionMap
     );
-   
-    console.log('default filter values ', defaultFilterValues);
-    console.log('cleanedFilters:', cleanedFilters);
-   
-    let finalFilters = {
-      ...defaultFilterValues,
-      ...cleanedFilters
-    };
-   
-    if (
-      parsedParams &&
-      parsedParams.apply_filters_status &&
-      parsedParams.filters &&
-      Object.keys(parsedParams.filters).length > 0
-    ) {
-      finalFilters = {
-        ...defaultFilterValues,
-        ...cleanedFilters,
-        ...parsedParams.filters,
-      };
-    }
-   
-    // Build query parameters and embed URL
-    const filterParamsMap = buildFilterParamsMap(finalFilters, dimensionToNameMap, params.chatStatus);
-    console.log('fitlerParamsMap ', filterParamsMap);
-   
-    const queryParams = buildQueryParams(filterParamsMap);
-    console.log('queryParams ', queryParams);
-   
-    const embedUrl = buildEmbedUrl(currentDashboardId, queryParams);
-    console.log('embedUrl is ', embedUrl);
-   
+
+    // Merge date filters with other filters
+    const allCleanedFilters = { ...cleanedFilters, ...processedDateFilters };
+
+    // Build final filters
+    const finalFilters = buildFinalFilters(
+      defaultFilterValues,
+      allCleanedFilters,
+      parsedParams
+    );
+
+    console.log('Final filters:', finalFilters);
+
+    // Build filter params map for embed URL
+    const filterParamsMap = buildFilterParamsMap(
+      finalFilters,
+      dimensionToNameMap,
+      voucherParams.chatStatus
+    );
+
+    console.log('Filter params map:', filterParamsMap);
+
+    // Build embed URL
+    const embedUrl = buildEmbedUrl(
+      process.env.LOOKER_EMBED_BASE_URL!,
+      currentDashboardId,
+      filterParamsMap
+    );
+
+    console.log('Embed URL:', embedUrl);
+
     // Get dashboard list for UI
-    const dashboardListForUI = await dashboardManager.getDashboardsInFolder(purchaseOrderFolderId);
-   
-    // Build and return response
-    return buildSuccessResponse(
+    const dashboardListForUI = await getDashboardListForUI(sdk, purchaseOrderFolderId);
+
+    // Extract date filter counts for UI
+    const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
+
+    // Build response data
+    const responseData = buildVouchersResponse(
       embedUrl,
       filtersWithValues,
       currentDashboardId,
       dashboardListForUI,
       default_columns,
+      dateFilterCounts,
       nameToDimensionMap
     );
-   
+
+    return buildSuccessResponse(responseData);
+
   } catch (error: any) {
     return buildErrorResponse(error);
   }
 }
- 
