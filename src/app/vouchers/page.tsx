@@ -241,33 +241,51 @@ export default function PurchaseOrderDashboard() {
 
   // Apply filters function
   const applyFilters = async () => {
-    try {
-      const allFilterLabels = Object.keys(filterNameMap);
-      const finalFilters: Record<string, string> = {};
-      allFilterLabels.forEach(label => {
-        const values = selectedFilterValues[label] || [];
-        finalFilters[label] = (values.length > 0) ? values.join(", ") : "";
-      });
-      console.log("Applying filters:", finalFilters);
-      if (!dashboardConnection) {
-        console.error("Dashboard connection not established yet!");
-        setError("Dashboard is not ready.");
-        return;
-      }
-
-      console.log('dashboard connection is ', dashboardConnection);
-      console.log("Updating filters on dashboard...");
-      await dashboardConnection.updateFilters(finalFilters);
-      await dashboardConnection.run();
-      console.log("Filters applied successfully!");
-    } catch (err) {
-      console.error("Error applying filters:", err);
-      setError("Failed to apply filters.");
-    } finally {
-      setRightPanelLoading(false);
-      setLoadingMessage(null);
+  try {
+    setRightPanelLoading(true);
+    setLoadingMessage("Applying filters...");
+    
+    if (!dashboardConnection) {
+      console.error("Dashboard connection not established yet!");
+      setError("Dashboard is not ready.");
+      return;
     }
-  };
+
+    // Build filter update using actual filter names (not titles)
+    const finalFilters: Record<string, string> = {};
+    
+    // Use defaultFilters to get the correct filter names that Looker expects
+    defaultFilters
+      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+      .forEach((filter) => {
+        const values = selectedFilterValues[filter.name] || [];
+        const filterValue = values.length > 0 ? values.join(", ") : "";
+        
+        // Use the actual filter name that Looker expects
+        finalFilters[filter.name] = filterValue;
+        
+        console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
+      });
+
+    console.log("Final filters being applied to dashboard:", finalFilters);
+    
+    // Update the dashboard filters
+    await dashboardConnection.updateFilters(finalFilters);
+    await dashboardConnection.run(); // force re-run with new filters
+    
+    console.log("Filters applied successfully to dashboard!");
+    
+    // Update local state to match what was applied
+    setFilters(finalFilters);
+    
+  } catch (err) {
+    console.error("Error applying filters:", err);
+    setError("Failed to apply filters.");
+  } finally {
+    setRightPanelLoading(false);
+    setLoadingMessage(null);
+  }
+};
 
   // Sync filters from dashboard
   const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
