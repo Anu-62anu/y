@@ -1,592 +1,194 @@
-import { query, update_dashboard_layout } from '@looker/sdk';
-import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
-import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
-import { NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { sdk, authenticate } from '../sdk-config';
+import { generateDashboardSummary } from '../ai-summary';
+import { 
+  buildNameToDimensionMap, 
+  createDimensionToNameMap, 
+  getDefaultFilterValues,
+  processCleanedFilters,
+  buildFinalFilters,
+  buildFilterParamsMap,
+  buildEmbedUrl
+} from '../filter-utils';
+import { processDateFilters, extractDateFilterCounts} from '../date-utils';
+import {
+  handleDashboardOperations,
+  validateMeasure,
+  getDashboardFilters,
+  getUniqueDimensions,
+  getFilterDimensions,
+  getDashboardListForUI
+} from '../dashboard-manager';
+import { parseCommonRequestParams, logRequestInfo } from '../request-parser';
+import {
+  buildSuccessResponse,
+  buildErrorResponse,
+  buildDashboardExperimentResponse
+} from '../response-builder';
 import { DashboardService } from '../dashboardservice';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
- 
-// Looker SDK Config
-class EnvConfig extends NodeSettings {
-  constructor(settings: IApiSettings) {
-    super('', settings);
-  }
- 
-  readConfig(): IApiSection {
-    return {
-      client_id: process.env.LOOKERSDK_CLIENT_ID!,
-      client_secret: process.env.LOOKERSDK_CLIENT_SECRET!,
-    };
-  }
-}
- 
-const sdk = LookerNodeSDK.init40(
-  new EnvConfig({
-    base_url: process.env.LOOKERSDK_BASE_URL!,
-    verify_ssl: process.env.LOOKERSDK_VERIFY_SSL === 'true',
-    timeout: Number(process.env.LOOKERSDK_TIMEOUT) || 60,
-  } as IApiSettings)
-);
- 
-async function authenticate() {
-  try {
-    const session = await sdk.authSession.login();
-    console.log('Looker SDK authenticated successfully!');
-  } catch (error) {
-    console.error('Looker Authentication Failed:', error);
-    throw error;
-  }
-}
- 
-type PresetPrompt = {
-  id: string;
-  title: string;
-  description: string;
-  prompt: string;
-};
- 
-interface DashboardElement {
-  id: string;
-  title: string;
-  query_id?: string;
-  result_maker?: {
-    filterables?: Array<{
-      listen?: Array<{
-        dashboard_filter_name: string;
-        field: string;
-      }>;
-    }>;
-  };
-}
- 
-interface ParsedParams {
-  apply_filters_status: boolean;
-  filters: Record<string, string>;
-}
- 
-function buildNameToDimensionMap(defaultFilters: any[], defaultColumns: string[]) {
-  const nameToDimensionMap: Record<string, string> = {};
- 
-  // Map filter titles to their Looker dimensions
-  defaultFilters.forEach((filter) => {
-    if (filter.title && filter.dimension) {
-      nameToDimensionMap[filter.title] = filter.dimension;
-    }
-  });
- 
-  // Add columns that are not yet in the map as col → col
-  defaultColumns.forEach((col) => {
-    if (!Object.values(nameToDimensionMap).includes(col)) {
-      nameToDimensionMap[col] = col;
-    }
-  });
- 
-  return nameToDimensionMap;
-}
- 
-
- 
-interface DashboardFilter {
-  name: string;
-  title: string;
-  type: string;
-  dimension: string | undefined;
-  allow_multiple_values: boolean;
-  required: boolean;
-}
- 
-interface FilterValueMap {
-  dimension: string;
-  values: string[];
-}
- 
-// Helper function to convert slider index to relative date string
-function getRelativeDateFromIndex(index: string | number): string {
-  const relativeDateOptions = [
-    'Last 1 month',
-    'Last 4 months',
-    'Last 1 year',
-    'Last 2 years',
-    'Last 5 years'
-  ];
- 
-  const numIndex = typeof index === 'string' ? parseInt(index) : index;
-  return relativeDateOptions[numIndex] || relativeDateOptions[2]; // default to "Last 1 year"
-}
- 
-// Enhanced helper function to convert relative date ranges to actual date filters
-function convertRelativeDateToFilter(relativeDate: string): string {
-  const now = new Date();
-  let startDate: Date;
- 
-  // Handle both direct values and slider index values
-  const normalizedValue = relativeDate.toLowerCase().trim();
- 
-  switch (normalizedValue) {
-    case 'last 1 month':
-    case '0': // slider index 0
-      startDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
-      break;
-    case 'last 4 months':
-    case '1': // slider index 1
-      startDate = new Date(now.getFullYear(), now.getMonth() - 4, now.getDate());
-      break;
-    case 'last 1 year':
-    case '2': // slider index 2
-      startDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
-      break;
-    case 'last 2 years':
-    case '3': // slider index 3
-      startDate = new Date(now.getFullYear() - 2, now.getMonth(), now.getDate());
-      break;
-    case 'last 5 years':
-    case '4': // slider index 4
-      startDate = new Date(now.getFullYear() - 5, now.getMonth(), now.getDate());
-      break;
-    default:
-      return relativeDate; // Return as-is if not a relative date
-  }
- 
-  // Format dates as YYYY-MM-DD
-  const formatDate = (date: Date) => date.toISOString().split('T')[0];
-  return `${formatDate(startDate)} to ${formatDate(now)}`;
-}
-
-
-
- 
- 
-interface RunQueryParams {
-  query_id: string;
-  result_format: string;
-  filters?: Record<string, string>;
-}
- 
-/**
- * Generates a summary of a Looker dashboard using Gemini AI, applying UI filters.
- *
- * @param sdk - Authenticated Looker SDK instance
- * @param dashboardId - Optional dashboard ID
- * @param slug - Optional dashboard slug
- * @param promptType - Type of summary style ('executive', 'analyst', etc.)
- * @param filtersFromRequest - Filters applied in the UI (from filtersFromRequest)
- * @returns Summary generated by Gemini as a string
- */
-async function generateDashboardSummary(
-  sdk: any,
-  dashboardId: string | null,
-  slug: string | null,
-  promptType: string = 'executive',
-  filtersFromRequest?: Record<string, string>,
-  filterNameMap: Record<string, string> = {}
-): Promise<string> {
-  let dashboard: any;
- 
-  // Fetch dashboard
-  if (slug) {
-    const dashboards = await sdk.ok(sdk.search_dashboards({ slug }));
-    if (!dashboards.length) throw new Error(`No dashboard found with slug: ${slug}`);
-    dashboard = dashboards[0];
-  } else if (dashboardId) {
-    const response = await sdk.dashboard(dashboardId);
-    if (!response.ok) throw new Error(`Dashboard not found: ID: ${dashboardId}`);
-    dashboard = response.value;
-  } else {
-    throw new Error('Either dashboard_id or slug is required');
-  }
- 
-  const tilesWithResults: Array<{ title: string; query_id: string; data: any[] }> = [];
- 
-  // Process each tile
-  for (const tile of dashboard.dashboard_elements || []) {
-    const visConfigType =
-      tile.query?.vis_config?.type || tile.result_maker?.vis_config?.type;
- 
-    if (!tile.query_id || visConfigType === 'looker_grid' || visConfigType === 'table') {
-      console.log(`Skipping tile: ${tile.title}`);
-      continue;
-    }
- 
-    try {
-      const originalQuery = await sdk.ok(sdk.query(tile.query_id));
- 
-      console.log('original filters are ', originalQuery.filters);
- 
-      // Create new query with filters applied
-      const newQuery = await sdk.ok(
-        sdk.create_query({
-          model: originalQuery.model,
-          view: originalQuery.view,
-          fields: originalQuery.fields,
-          filters: {
-            ...originalQuery.filters,
-            ...filtersFromRequest,
-          },
-          sorts: originalQuery.sorts,
-          limit: originalQuery.limit,
-          column_limit: originalQuery.column_limit,
-          pivots: originalQuery.pivots,
-          total: originalQuery.total,
-          row_total: originalQuery.row_total,
-          dynamic_fields: originalQuery.dynamic_fields,
-          filter_expression: originalQuery.filter_expression,
-          vis_config: originalQuery.vis_config
-        })
-      );
- 
-      // Run query
-      const queryResult = await sdk.ok(
-        sdk.run_query({
-          query_id: newQuery.id,
-          result_format: 'json'
-        })
-      );
-      console.log(`Raw data for tile "${tile.title}":`, JSON.stringify(queryResult.slice(0, 5), null, 2));
-      // Store results
-      tilesWithResults.push({
-        title: tile.title,
-        query_id: tile.query_id,
-        data: queryResult
-      });
- 
-    } catch (err) {
-      console.warn(`Failed to fetch data for tile "${tile.title}"`, err);
-    }
-  }
- 
-  // Generate summary
-  const selectedPrompt =
-    PRESET_PROMPTS.find((p) => p.id === promptType) || PRESET_PROMPTS[0];
- 
-  const userPrompt = `
-You are summarizing a Looker dashboard titled "${dashboard.title}".
-Your task:
-- Extract key metrics and top performers directly from the provided tile data
-- Highlight trends and outliers
-- Use concrete values — do NOT summarize generically
-- For tiles that display a single aggregated value (e.g., total spend, total count), use that value directly without re-aggregating
-- For tiles with row-level data, aggregate as specified (e.g., sum for spend, count for unique items)
- 
-Dashboard Overview:
-Title: ${dashboard.title}
-Description: ${dashboard.description || 'No description provided'}
- 
-Tiles:
-${tilesWithResults
-    .map((tile) => {
-      return `Tile: ${tile.title}\nData:\n${JSON.stringify(tile.data.slice(0, 5), null, 2)}\n`;
-    })
-    .join('\n')}
-`;
- 
-  try {
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-    const result = await model.generateContent(userPrompt);
-    const summary = result.response.text() || 'No summary generated.';
-    return summary;
-  } catch (error) {
-    console.error('Gemini API Error:', error);
-    throw new Error('Failed to generate summary.');
-  }
-}
- 
-const PRESET_PROMPTS: PresetPrompt[] = [
-  {
-    id: 'executive',
-    title: 'Executive Style',
-    description: 'High-level insights focused on business impact',
-    prompt:
-      'Analyze this dashboard with an executive mindset. Focus on key business metrics, strategic implications, and actionable insights.',
-  },
-  {
-    id: 'analyst',
-    title: 'Analyst Style',
-    description: 'Detailed analysis with statistical context',
-    prompt:
-      'Provide a detailed analytical breakdown of this dashboard. Include statistical significance where relevant, highlight correlations, and provide data-driven recommendations.',
-  },
-];
- 
 export async function POST(request: Request) {
-  console.log('________________________________________________________________________________________________________________');
   try {
     // Authenticate SDK session
     await authenticate();
-    const { searchParams } = new URL(request.url);
-    console.log('request url is ', request.url);
-    console.log('Received Query Params:', Object.fromEntries(searchParams.entries()));
-    const selectedMeasure = searchParams.get("measure") || "base_explore.po_count";
-    const originalDashboardId =  "237"; //  "221";
-    let currentDashboardId = searchParams.get("dashboard_id") || originalDashboardId;
-    const dashboardUpdateStatus = searchParams.get("dashboard_update") === "true";
-    const dashboardSavedStatus = searchParams.get("dashboard_save") === "true";
-    const switchDashboardStatus = searchParams.get("switch_dashboard") === "true";
-    const saveWorkStatus = searchParams.get("save_work_status") === "true";
-  
-    console.log(
-      'dashboardUpdateStatus is ',
-      dashboardUpdateStatus,
-      ' dashboardSavedStatus ',
-      dashboardSavedStatus,
-      ' switchDashboardStatus ',
-      switchDashboardStatus,
-      ' saveWorkStatus ',
-      saveWorkStatus
-    );
-    const selectedDashboardId = searchParams.get("selected_dashboard_id");
-    let filtersFromRequest = Object.fromEntries(searchParams.entries());
-    const targetFolderId = "30";
-    const selectedFilterDimensions = searchParams.getAll("filterDimensions") || [];
-    console.log('selectedFilter dimensions are ', selectedFilterDimensions);
- 
-    const dashboardService = new DashboardService(sdk, 'open_po');
-    const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
- 
-    const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
-      originalDashboardId,
-      "Open PO Details"
-    );
- 
-    const selectedColumns = searchParams.getAll("columns") || default_columns;
- 
-    const orig_dashboad = await sdk.ok(sdk.dashboard(originalDashboardId));
-    const orig_defaultFilters = orig_dashboad.dashboard_filters?.map((filter: any) => ({
-      name: filter.name,
-      title: filter.title,
-      type: filter.type,
-      dimension: filter.dimension,
-      allow_multiple_values: filter.allow_multiple_values,
-      required: filter.required,
-      default_value: filter.default_value,
-    })) || [];
- 
-    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
-    // Create reverse map
-    const dimensionToNameMap = Object.entries(nameToDimensionMap).reduce((acc, [name, dimension]) => {
-      acc[dimension] = name;
-      return acc;
-    }, {} as Record<string, string>);
- 
-    // Handle chat input if present
-    let parsedParams: ParsedParams = {
-      apply_filters_status: false,
-      filters: {},
-    };
     
- 
-    if (dashboardUpdateStatus) {
-      await dashboardService.updateDashboard(
-        currentDashboardId,
-        originalDashboardId,
-        selectedColumns,
-        selectedFilterDimensions,
-        filtersFromRequest,
-        dimensionToNameMap
-      );
-    }
- 
-    if (dashboardSavedStatus) {
-      const customName = searchParams.get("dashboard_title");
-      if (!customName) throw new Error("Missing 'name' parameter");
-      currentDashboardId = await dashboardService.saveDashboardCopy(
-        currentDashboardId,
-        purchaseOrderFolderId,
-        customName
-      );
-      await dashboardService.updateDashboard(
-        currentDashboardId,
-        originalDashboardId,
-        selectedColumns,
-        selectedFilterDimensions,
-        filtersFromRequest,
-        dimensionToNameMap
-      );
-    }
- 
-    console.log('dimensionToNameMap are ', dimensionToNameMap);
-    console.log('********_______________________________________***************');
-    console.log('now filter values part');
- 
-    if (switchDashboardStatus && selectedDashboardId) {
-      console.log(
-        'before switch currentDashboardId is ',
-        currentDashboardId,
-        ' and selectedDashboardID is ',
-        selectedDashboardId
-      );
-      currentDashboardId = selectedDashboardId;
-      console.log(
-        'after switch currentDashboardId is ',
-        currentDashboardId,
-        ' and selectedDashboardID is ',
-        selectedDashboardId
-      );
-    }
- 
+    const { searchParams } = new URL(request.url);
+    logRequestInfo(searchParams, request.url);
+
+    // Configuration constants
+    const originalDashboardId = "237";
+    const targetFolderId = "30";
+    const defaultMeasure = "base_explore.po_count";
+    const default_columns: string[] = []; // Will be populated from dashboardService
     const allowedMeasures = [
       "base_explore.po_count",
-      "base_explore.total_spend",
+      "base_explore.total_spend", 
       "base_explore.volume",
       "base_explore.po_last_dispatched",
     ];
- 
-    if (!allowedMeasures.includes(selectedMeasure)) {
-      throw new Error(`Invalid measure: ${selectedMeasure}`);
-    }
- 
-    const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-    const defaultFilters = dashboard.dashboard_filters?.map((filter: any) => ({
-      name: filter.name,
-      title: filter.title,
-      type: filter.type,
-      dimension: filter.dimension,
-      allow_multiple_values: filter.allow_multiple_values,
-      required: filter.required,
-      default_value: filter.default_value,
-    })) || [];
- 
-    console.log('defaultFilters ', defaultFilters);
- 
-    const uniqueDimensions = [...new Set(
-      defaultFilters
-        .map((filter) => filter.dimension)
-        .filter((dim): dim is string => dim !== null && dim !== undefined)
-    )];
- 
-    let filterDimensions: string[];
-    const rawParams = searchParams.getAll("filterDimensions");
- 
-    if (rawParams.length > 0) {
-      filterDimensions = rawParams.filter((dim): dim is string => dim !== null && dim !== undefined);
-    } else {
-      filterDimensions = uniqueDimensions;
-    }
- 
-    const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, selectedMeasure);
- 
-    const filtersWithValues = defaultFilters
-      .map((filter) => {
-        const match = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
-        return {
-          ...filter,
-          values: match?.values || [],
-        };
-      });
- 
-    function getDefaultFilterValues(dashboardFilters: any[]) {
-      const defaults: Record<string, string> = {};
-      dashboardFilters.forEach((filter) => {
-        if (filter.default_value && filter.dimension) {
-          defaults[filter.dimension] = filter.default_value;
-        }
-      });
-      return defaults;
-    }
- 
-    const defaultFilterValues = getDefaultFilterValues(defaultFilters);
- 
-    // Combined filter processing - includes both approaches
-    const cleanedFilters: Record<string, string> = {};
-   
-    // First approach: Using selectedFilterDimensions with enhanced date handling (from file 1)
-    for (const dimension of selectedFilterDimensions) {
-      const title = filterNameMap[dimension] || dimension;
-      let value = filtersFromRequest[title] || '';
-     
-      // Check if this is a date field
-      const isDateField = dimension.toLowerCase().includes('date') ||
-                         dimension.toLowerCase().includes('time') ||
-                         dimension === 'base_explore.po_date';
-     
-      if (isDateField && value) {
-        // Handle slider index values (0, 1, 2, 3, 4)
-        if (/^\d+$/.test(value) && parseInt(value) >= 0 && parseInt(value) <= 4) {
-          value = getRelativeDateFromIndex(value);
-        }
-       
-        // Convert relative date to actual date range if it's not already in date format
-        if (!value.includes('to') && !value.match(/\d{4}-\d{2}-\d{2}/)) {
-          value = convertRelativeDateToFilter(value);
-        }
+
+    // Parse request parameters
+    const parsedRequest = parseCommonRequestParams(
+      searchParams, 
+      originalDashboardId, 
+      defaultMeasure, 
+      default_columns
+    );
+
+    // Validate measure
+    validateMeasure(parsedRequest.selectedMeasure, allowedMeasures);
+
+    // Initialize dashboard service
+    const dashboardService = new DashboardService(sdk, 'open_po');
+    const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
+
+    // Get default columns and filter mappings
+    const { default_columns: actualDefaultColumns, filterNameMap } = 
+      await dashboardService.getDefaultColumnsAndFilterNameMap(
+        originalDashboardId,
+        "Open PO Details"
+      );
+
+    const selectedColumns = parsedRequest.selectedColumns.length > 0 
+      ? parsedRequest.selectedColumns 
+      : actualDefaultColumns;
+
+    // Get original dashboard filters for mapping
+    const orig_defaultFilters = await getDashboardFilters(sdk, originalDashboardId);
+    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, actualDefaultColumns);
+    const dimensionToNameMap = createDimensionToNameMap(nameToDimensionMap);
+
+    // Handle dashboard operations (update, save, switch)
+    let currentDashboardId = await handleDashboardOperations(
+      dashboardService,
+      parsedRequest.currentDashboardId,
+      originalDashboardId,
+      selectedColumns,
+      parsedRequest.selectedFilterDimensions,
+      parsedRequest.filtersFromRequest,
+      dimensionToNameMap,
+      purchaseOrderFolderId,
+      {
+        dashboardUpdateStatus: parsedRequest.dashboardUpdateStatus,
+        dashboardSavedStatus: parsedRequest.dashboardSavedStatus,
+        switchDashboardStatus: parsedRequest.switchDashboardStatus,
+        selectedDashboardId: parsedRequest.selectedDashboardId,
+        customName: parsedRequest.customName
       }
-     
-      if (value !== '') {
-        cleanedFilters[dimension] = value;
-      }
-    }
- 
-    // Second approach: Using nameToDimensionMap (from file 2)
-    for (const [key, value] of Object.entries(filtersFromRequest)) {
-      if (nameToDimensionMap[key]) {
-        const dimension = nameToDimensionMap[key];
-        // Only add if not already processed by first approach
-        if (!cleanedFilters[dimension]) {
-          cleanedFilters[dimension] = value;
-        }
-      } else {
-        console.log(`No mapping found for filter: ${key}`);
-      }
-    }
- 
-    console.log('cleanedFilters:', cleanedFilters);
- 
-    // Merge user filters + default filters
-    let finalFilters = {
-      ...defaultFilterValues,
-      ...cleanedFilters
-    };
-    if (
-      parsedParams &&
-      parsedParams.apply_filters_status &&
-      parsedParams.filters &&
-      Object.keys(parsedParams.filters).length > 0
-    ) {
-      finalFilters = {
-        ...defaultFilterValues,
-        ...cleanedFilters,
-        ...parsedParams.filters,
+    );
+
+    // Get current dashboard filters
+    const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
+    const uniqueDimensions = getUniqueDimensions(defaultFilters);
+    const filterDimensions = getFilterDimensions(
+      parsedRequest.selectedFilterDimensions, 
+      uniqueDimensions
+    );
+
+    // Get filter values
+    const dimensionValuesMap = await dashboardService.getFilterValues(
+      filterDimensions, 
+      parsedRequest.selectedMeasure
+    );
+
+    const filtersWithValues = defaultFilters.map((filter: any) => {
+      const match = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
+      return {
+        ...filter,
+        values: match?.values || [],
       };
-    }
- 
+    });
+
+    // Extract date filter counts for charts
+    const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
+
+    // Process filters
+    const defaultFilterValues = getDefaultFilterValues(defaultFilters);
+    
+    // Process date filters with enhanced handling
+    const processedDateFilters = processDateFilters(
+      parsedRequest.selectedFilterDimensions,
+      parsedRequest.filtersFromRequest,
+      filterNameMap
+    );
+
+    // Process all cleaned filters
+    const cleanedFilters = processCleanedFilters(
+      parsedRequest.selectedFilterDimensions,
+      parsedRequest.filtersFromRequest,
+      filterNameMap,
+      nameToDimensionMap
+    );
+
+    // Merge processed date filters with cleaned filters
+    const mergedFilters = {
+      ...cleanedFilters,
+      ...processedDateFilters
+    };
+
+    // Build final filters
+    const finalFilters = buildFinalFilters(defaultFilterValues, mergedFilters);
+    
     console.log('Final filters applied:', finalFilters);
- 
-    const filterParamsMap: Record<string, string> = {};
-    for (const [dimension, value] of Object.entries(finalFilters)) {
-      const filterName = dimensionToNameMap[dimension] || dimension; // Use filter name or fallback to dimension
-      if (value) {
-        filterParamsMap[filterName] = value;
-      }
-    }
- 
-    const filterParams = Object.keys(filterParamsMap).length > 0
-      ? `${new URLSearchParams(filterParamsMap).toString().replace(/%2B/g, '+')}`
-      : '';
-    const queryParams = filterParams ? `?${filterParams}` : '';
-    console.log('queryParams ', queryParams);
- 
-    const embedUrl = `https://lookerdev.northwell.edu/embed/dashboards/${currentDashboardId}${queryParams}`;
-    // console.log('embedUrl is ', embedUrl);
- 
-    const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
-    const dashboardListForUI = dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
- 
+
+    // Build filter params map for embed URL
+    const filterParamsMap = buildFilterParamsMap(finalFilters, dimensionToNameMap);
+
+    // Build embed URL
+    const embedUrl = buildEmbedUrl(
+      process.env.LOOKER_EMBED_BASE_URL!,
+      currentDashboardId,
+      filterParamsMap
+    );
+
+    // Get dashboard list for UI
+    const dashboardListForUI = await getDashboardListForUI(sdk, purchaseOrderFolderId);
+
+    
     // Generate AI Summary
-    const summary = await generateDashboardSummary(sdk, currentDashboardId, null, 'analyst', finalFilters, filterNameMap);
-    // console.log('summary of current dashboard is ', summary);
- 
-    return NextResponse.json({
+    const summary = await generateDashboardSummary(
+      sdk, 
+      currentDashboardId, 
+      null, 
+      'analyst', 
+      finalFilters,
+      filterNameMap
+    );
+
+    // Build and return response
+    const responseData = buildDashboardExperimentResponse(
       embedUrl,
-      filters: filtersWithValues,
-      dashboardId: currentDashboardId,
-      dashboardList: dashboardListForUI,
-      default_columns: default_columns,
-      ai_summary: summary
-    }, { status: 200 });
- 
+      filtersWithValues,
+      currentDashboardId,
+      dashboardListForUI,
+      actualDefaultColumns,
+      summary,
+      dateFilterCounts,
+      nameToDimensionMap
+    );
+
+    return buildSuccessResponse(responseData);
+
   } catch (error: any) {
-    console.error("Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return buildErrorResponse(error);
   }
 }
- 
