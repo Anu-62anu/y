@@ -1,8 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
+import { getEmbedSDK } from "@looker/embed-sdk";
 import './PurchaseOrderDashboard.css';
+import '../styling.css';
+
+const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
+console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
 
 // Icon for drag handle (you can replace this with an actual icon library like react-icons)
 const DragHandleIcon = () => (
@@ -75,6 +80,9 @@ export default function PurchaseOrderDashboard() {
   const [aiSummary, setAiSummary] = useState<string>("");
   const [aiSummaryKey, setAiSummaryKey] = useState<number>(0);
   const [showAiSummary, setShowAiSummary] = useState<boolean>(false);
+  const [dashboardConnection, setDashboardConnection] = useState<any>(null);
+  const dashboardRef = useRef<HTMLDivElement>(null);
+  const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
   
   // Add state for PO Date slider
   const [poDateSliderValue, setPoDateSliderValue] = useState<number>(2); // default to "Last 1 year"
@@ -212,6 +220,83 @@ export default function PurchaseOrderDashboard() {
     }
   };
 
+  const applyFilters = async () => {
+  try {
+    setRightPanelLoading(true);
+    setLoadingMessage("Applying filters...");
+    
+    if (!dashboardConnection) {
+      console.error("Dashboard connection not established yet!");
+      setError("Dashboard is not ready.");
+      return;
+    }
+
+    // Build filter update using actual filter names (not titles)
+    const finalFilters: Record<string, string> = {};
+    
+    // Use defaultFilters to get the correct filter names that Looker expects
+    defaultFilters
+      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+      .forEach((filter) => {
+        const values = selectedFilterValues[filter.name] || [];
+        const filterValue = values.length > 0 ? values.join(", ") : "";
+        
+        // Use the actual filter name that Looker expects
+        finalFilters[filter.name] = filterValue;
+        
+        console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
+      });
+
+    console.log("Final filters being applied to dashboard:", finalFilters);
+    
+    // Update the dashboard filters
+    await dashboardConnection.updateFilters(finalFilters);
+    await dashboardConnection.run(); // force re-run with new filters
+    
+    console.log("Filters applied successfully to dashboard!");
+    
+    // Update local state to match what was applied
+    setFilters(finalFilters);
+    
+  } catch (err) {
+    console.error("Error applying filters:", err);
+    setError("Failed to apply filters.");
+  } finally {
+    setRightPanelLoading(false);
+    setLoadingMessage(null);
+  }
+};
+  const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
+  const updatedFilters: Record<string, string> = {};
+  const updatedSelectedFilterValues: Record<string, string[]> = {};
+  
+  console.log("Syncing filters from dashboard:", dashboardFilters);
+  
+  // Process the filters received from the dashboard
+  Object.entries(dashboardFilters).forEach(([filterName, value]) => {
+    updatedFilters[filterName] = value || "";
+    updatedSelectedFilterValues[filterName] = value
+      ? value.split(",").map((v: string) => v.trim())
+      : [];
+  });
+
+  // Also ensure all our tracked filters are included
+  defaultFilters.forEach((filter) => {
+    if (selectedFilterColumns.includes(filter.dimension)) {
+      if (!(filter.name in updatedFilters)) {
+        updatedFilters[filter.name] = "";
+        updatedSelectedFilterValues[filter.name] = [];
+      }
+    }
+  });
+
+  setFilters(updatedFilters);
+  setSelectedFilterValues(updatedSelectedFilterValues);
+  
+  console.log("Updated filters state:", updatedFilters);
+  console.log("Updated selected filter values:", updatedSelectedFilterValues);
+};
+
   // Initial fetch of the dashboard URL and default filters
   useEffect(() => {
     fetchDashboard();
@@ -224,6 +309,115 @@ export default function PurchaseOrderDashboard() {
       fetchDashboard(false, false, true, false);
     }
   }, [selectedDashboardId]);
+
+  // Initialize Embed SDK
+useEffect(() => {
+  // Only embed dashboard when in View Mode
+  if (editMode || !lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
+
+  const url = new URL(lookerDashboardUrl);
+  const hostUrl = `${url.protocol}//${url.hostname}`;
+  console.log("Host URL:", hostUrl);
+
+  const setupConnection = (connection: any) => {
+    const runButton = document.querySelector('#run');
+    if (runButton) {
+      runButton.addEventListener('click', () => {
+        connection.asDashboardConnection().run();
+      });
+    }
+  };
+
+  const initEmbedDashboard = async () => {
+    try {
+      const embedSDK = getEmbedSDK();
+      try {
+        embedSDK.init(hostUrl);
+      } catch (err) {
+        console.error("Error initializing Embed SDK:", err);
+      }
+
+      // Build applied filters using the actual filter names from defaultFilters
+      const appliedFilters: Record<string, string> = {};
+      
+      defaultFilters
+        .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+        .forEach((filter) => {
+          const filterValue = filters[filter.name];
+          if (filterValue && filterValue.trim()) {
+            appliedFilters[filter.name] = filterValue;
+          }
+        });
+
+      console.log("Initializing dashboard with filters:", appliedFilters);
+
+      const connection = await embedSDK
+        .createDashboardWithId(currentDashboardId)
+        .appendTo('#dashboard')
+        .withParams({
+          _theme: JSON.stringify({}),
+          ...appliedFilters, // Pass the properly named filters
+        })
+        .withDynamicIFrameHeight()
+        .on("dashboard:run:start", () => setRightPanelLoading(true))
+        .on("dashboard:run:complete", () => setRightPanelLoading(false))
+        .on("dashboard:filters:changed", (event) => {
+          console.log("Dashboard filters changed event:", event);
+          const dashboardFilters = event?.dashboard?.dashboard_filters || {};
+          syncFiltersFromDashboard(dashboardFilters);
+        })
+        .on("page:properties:changed", ({ height }) => {
+          const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+          if (height && height > 100 && iframe) {
+            iframe.style.height = `${height}px`;
+          }
+        })
+        .on("dashboard:render:fail", (error: Error) => {
+          console.error("Dashboard render failed:", error);
+          setError("Failed to render dashboard.");
+        })
+        .build()
+        .connect();
+
+      setDashboardConnection(connection);
+
+      if (connection.getPageType() === 'dashboards') {
+        await connection.asDashboardConnection().run();
+      }
+
+      setTimeout(() => {
+        const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+        if (iframe) {
+          iframe.style.setProperty("width", "100%", "important");
+          iframe.style.setProperty("min-height", "800px", "important");
+          iframe.style.setProperty("height", "800px", "important");
+          iframe.style.setProperty("display", "block", "important");
+          iframe.style.setProperty("overflow", "hidden", "important");
+          iframe.style.setProperty("border", "none", "important");
+        }
+      }, 1500);
+
+      setupConnection(connection);
+    } catch (err) {
+      console.error("Error connecting to dashboard:", err);
+      setError("Failed to connect to dashboard.");
+    }
+  };
+
+  // Clear previous dashboard
+  if (dashboardRef.current) dashboardRef.current.innerHTML = "";
+
+  initEmbedDashboard();
+
+  return () => {
+    if (dashboardConnection && dashboardConnection._connection) {
+      console.log("Disconnecting previous dashboard connection.");
+      dashboardConnection._connection.disconnect();
+    }
+    setDashboardConnection(null);
+  };
+}, [lookerDashboardUrl, currentDashboardId, editMode, defaultFilters, selectedFilterColumns]);
+
 
   // Modified handleFilterValueChange function with date filter logic
   const handleFilterValueChange = (filterName: string, value: string, isChecked: boolean) => {
@@ -384,7 +578,13 @@ export default function PurchaseOrderDashboard() {
     <div className="min-h-screen bg-gray-100 p-6">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-blue-700">Northwell Syntrelis</h1>
+        <div className="header-left">
+        <h1 className="header-title">Northwell Syntrelis</h1>
+        <span className={`mode-badge ${IS_EMBED ? 'embed' : 'non-embed'}`}>
+          {IS_EMBED ? 'EMBED MODE' : 'NON-EMBED MODE'}
+        </span>
+      </div>
+        
         <div className="flex items-center space-x-4">
           {editMode && (
             <>
@@ -504,74 +704,76 @@ export default function PurchaseOrderDashboard() {
                 </select>
               </label>
             </div>
-
-            {/* Column Selection with Drag-and-Drop */}
-            <div className="mb-4">
-              <h2 className="text-lg font-bold mb-2">Select Columns for Dashboard</h2>
-              <DragDropContext onDragEnd={onDragEnd}>
-                <Droppable droppableId="columns">
-                  {(provided) => (
-                    <div
-                      {...provided.droppableProps}
-                      ref={provided.innerRef}
-                      className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded"
-                    >
-                      {columnOrder.map((column, index) => (
-                        <Draggable key={column} draggableId={column} index={index}>
-                          {(provided, snapshot) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              className={`flex items-center space-x-2 p-1 rounded ${
-                                snapshot.isDragging ? "bg-blue-100" : "bg-gray-50"
-                              } hover:bg-gray-100`}
-                            >
-                              <div {...provided.dragHandleProps} className="flex items-center">
-                                <DragHandleIcon />
+            
+              {/* Column Selection with Drag-and-Drop */}
+              <div className="mb-4">
+                <h2 className="text-lg font-bold mb-2">Select Columns for Dashboard</h2>
+                <DragDropContext onDragEnd={onDragEnd}>
+                  <Droppable droppableId="columns">
+                    {(provided) => (
+                      <div
+                        {...provided.droppableProps}
+                        ref={provided.innerRef}
+                        className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded"
+                      >
+                        {columnOrder.map((column, index) => (
+                          <Draggable key={column} draggableId={column} index={index}>
+                            {(provided, snapshot) => (
+                              <div
+                                ref={provided.innerRef}
+                                {...provided.draggableProps}
+                                className={`flex items-center space-x-2 p-1 rounded ${
+                                  snapshot.isDragging ? "bg-blue-100" : "bg-gray-50"
+                                } hover:bg-gray-100`}
+                              >
+                                <div {...provided.dragHandleProps} className="flex items-center">
+                                  <DragHandleIcon />
+                                </div>
+                                <label className="flex items-center space-x-2 w-full">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedColumns.includes(column)}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedColumns([...selectedColumns, column]);
+                                      } else {
+                                        setSelectedColumns(selectedColumns.filter((c) => c !== column));
+                                      }
+                                    }}
+                                    className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                  />
+                                  <span>{column}</span>
+                                </label>
                               </div>
-                              <label className="flex items-center space-x-2 w-full">
-                                <input
-                                  type="checkbox"
-                                  checked={selectedColumns.includes(column)}
-                                  onChange={(e) => {
-                                    if (e.target.checked) {
-                                      setSelectedColumns([...selectedColumns, column]);
-                                    } else {
-                                      setSelectedColumns(selectedColumns.filter((c) => c !== column));
-                                    }
-                                  }}
-                                  className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
-                                />
-                                <span>{column}</span>
-                              </label>
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
-                      {provided.placeholder}
-                    </div>
-                  )}
-                </Droppable>
-              </DragDropContext>
-            </div>
-
-            {/* Filter Column Selection */}
-            <div className="mb-4">
-              <h2 className="text-lg font-bold mb-2">Select Columns for Filters</h2>
-              <div className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
-                {defaultColumns.map((column) => (
-                  <label key={column} className="flex items-center space-x-2">
-                    <input
-                      type="checkbox"
-                      checked={selectedFilterColumns.includes(column)}
-                      onChange={(e) => toggleFilterColumn(column, e.target.checked)}
-                      className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
-                    />
-                    <span>{column}</span>
-                  </label>
-                ))}
+                            )}
+                          </Draggable>
+                        ))}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                </DragDropContext>
               </div>
-            </div>
+            
+            
+              {/* Filter Column Selection */}
+              <div className="mb-4">
+                <h2 className="text-lg font-bold mb-2">Select Columns for Filters</h2>
+                <div className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
+                  {defaultColumns.map((column) => (
+                    <label key={column} className="flex items-center space-x-2">
+                      <input
+                        type="checkbox"
+                        checked={selectedFilterColumns.includes(column)}
+                        onChange={(e) => toggleFilterColumn(column, e.target.checked)}
+                        className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                      />
+                      <span>{column}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            
           </div>
         ) : (
           // View Mode - Two Panels
@@ -648,11 +850,15 @@ export default function PurchaseOrderDashboard() {
                   {/* Buttons - Apply Filters and Save Default */}
                   <div className="flex space-x-2 mb-4">
                     <button
-                      onClick={() => {
-                        setRightPanelLoading(true);
-                        setLoadingMessage("Applying filters");
-                        fetchDashboard(false, false, false, true);
-                      }}
+                      onClick={
+                          IS_EMBED
+                            ? applyFilters
+                            : () => {
+                                setRightPanelLoading(true);
+                                setLoadingMessage("Applying filters");
+                                fetchDashboard(false, false, false, true);
+                              }
+                        }
                       className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
                     >
                       Apply Filters
@@ -826,16 +1032,23 @@ export default function PurchaseOrderDashboard() {
                 </div>
               )}
               {error && <p style={{ color: "red" }}>{error}</p>}
-              {lookerDashboardUrl && (
-                <iframe
-                  src={lookerDashboardUrl}
-                  title="Looker Dashboard"
-                  width="100%"
-                  height="800px"
-                  frameBorder="0"
-                  allowFullScreen
-                />
-              )}
+              {IS_EMBED ? (
+            <div
+              id="dashboard"
+              ref={dashboardRef}
+              className="w-full border border-gray-300 rounded-md"
+              style={{ height: "100%", minHeight: "600px" }}
+            />
+          ) : (
+            lookerDashboardUrl && (
+              <iframe
+                src={lookerDashboardUrl}
+                title="Looker Dashboard"
+                className="dashboard-iframe"
+                frameBorder="0"
+                allowFullScreen
+              />)
+            )}
             </div>
           </div>
         )}
