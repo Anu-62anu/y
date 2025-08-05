@@ -1,45 +1,30 @@
+// common/dashboard-operations.ts
 import { DashboardService } from './dashboardservice';
-import { sdk } from './sdk-config';
-import { DashboardFilter } from './types';
 
-export class DashboardManager {
-  private dashboardService: DashboardService;
+export interface DashboardOperationParams {
+  dashboardUpdateStatus: boolean;
+  dashboardSavedStatus: boolean;
+  switchDashboardStatus: boolean;
+  selectedDashboardId: string | null;
+  customName?: string | null;
+}
 
-  constructor() {
-    this.dashboardService = new DashboardService(sdk, 'vouchers');
-  }
+export async function handleDashboardOperations(
+  dashboardService: DashboardService,
+  currentDashboardId: string,
+  originalDashboardId: string,
+  selectedColumns: string[],
+  selectedFilterDimensions: string[],
+  filtersFromRequest: Record<string, string>,
+  dimensionToNameMap: Record<string, string>,
+  purchaseOrderFolderId: string,
+  params: DashboardOperationParams
+): Promise<string> {
+  let updatedDashboardId = currentDashboardId;
 
-  async setupDashboard(targetFolderId: string, originalDashboardId: string) {
-    const purchaseOrderFolderId = await this.dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
-    const { default_columns, filterNameMap } = await this.dashboardService.getDefaultColumnsAndFilterNameMap(originalDashboardId, "Voucher");
-    
-    return { purchaseOrderFolderId, default_columns, filterNameMap };
-  }
-
-  async getDashboardFilters(dashboardId: string): Promise<DashboardFilter[]> {
-    const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
-    
-    return dashboard.dashboard_filters?.map((filter: any) => ({
-      name: filter.name,
-      title: filter.title,
-      type: filter.type,
-      dimension: filter.dimension,
-      allow_multiple_values: filter.allow_multiple_values,
-      required: filter.required,
-      default_value: filter.default_value,
-    })) || [];
-  }
-
-  async updateDashboard(
-    currentDashboardId: string,
-    originalDashboardId: string,
-    selectedColumns: string[],
-    selectedFilterDimensions: string[],
-    filtersFromRequest: Record<string, string>,
-    dimensionToNameMap: Record<string, string>
-  ) {
-    await this.dashboardService.updateDashboard(
-      currentDashboardId,
+  if (params.dashboardUpdateStatus) {
+    await dashboardService.updateDashboard(
+      updatedDashboardId,
       originalDashboardId,
       selectedColumns,
       selectedFilterDimensions,
@@ -48,51 +33,78 @@ export class DashboardManager {
     );
   }
 
-  async saveDashboardCopy(
-    currentDashboardId: string,
-    purchaseOrderFolderId: string,
-    customName: string
-  ): Promise<string> {
-    return await this.dashboardService.saveDashboardCopy(
-      currentDashboardId,
+  if (params.dashboardSavedStatus) {
+    if (!params.customName) throw new Error("Missing 'name' parameter");
+    updatedDashboardId = await dashboardService.saveDashboardCopy(
+      updatedDashboardId,
       purchaseOrderFolderId,
-      customName
+      params.customName
+    );
+    await dashboardService.updateDashboard(
+      updatedDashboardId,
+      originalDashboardId,
+      selectedColumns,
+      selectedFilterDimensions,
+      filtersFromRequest,
+      dimensionToNameMap
     );
   }
 
-  async getFilterValues(filterDimensions: string[], selectedMeasure: string) {
-    return await this.dashboardService.getFilterValues(filterDimensions, selectedMeasure);
+  if (params.switchDashboardStatus && params.selectedDashboardId) {
+    console.log(
+      'before switch currentDashboardId is ',
+      updatedDashboardId,
+      ' and selectedDashboardID is ',
+      params.selectedDashboardId
+    );
+    updatedDashboardId = params.selectedDashboardId;
+    console.log(
+      'after switch currentDashboardId is ',
+      updatedDashboardId,
+      ' and selectedDashboardID is ',
+      params.selectedDashboardId
+    );
   }
 
-  async getDateRangeCounts(filterDimensions: string[], selectedMeasure: string) {
-    return await this.dashboardService.getDateRangeCounts(filterDimensions, selectedMeasure);
-  }
+  return updatedDashboardId;
+}
 
-  async getDashboardsInFolder(purchaseOrderFolderId: string) {
-    const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: purchaseOrderFolderId }));
-    return dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
+export function validateMeasure(selectedMeasure: string, allowedMeasures: string[]): void {
+  if (!allowedMeasures.includes(selectedMeasure)) {
+    throw new Error(`Invalid measure: ${selectedMeasure}`);
   }
+}
 
-  async logDashboardElements(currentDashboardId: string) {
-    const dashboard = await sdk.ok(sdk.dashboard(currentDashboardId));
-    
-    if (dashboard && dashboard.dashboard_elements) {
-      const voucherElement = dashboard.dashboard_elements.find(
-        (element) => element.title === 'Voucher'
-      );
+export async function getDashboardFilters(sdk: any, dashboardId: string) {
+  const dashboard = await sdk.ok(sdk.dashboard(dashboardId));
+  return dashboard.dashboard_filters?.map((filter: any) => ({
+    name: filter.name,
+    title: filter.title,
+    type: filter.type,
+    dimension: filter.dimension,
+    allow_multiple_values: filter.allow_multiple_values,
+    required: filter.required,
+    default_value: filter.default_value,
+  })) || [];
+}
 
-      if (voucherElement) {
-        console.log(`\nFound element: '${voucherElement.title}' (ID: ${voucherElement.id || 'N/A'})`);
-        if (voucherElement.result_maker) {
-          // Optional: log additional details
-        } else {
-          console.log("The 'Voucher' element has no result_maker.");
-        }
-      } else {
-        console.log("No dashboard element with title 'Voucher' found.");
-      }
-    } else {
-      console.log("Dashboard object or dashboard_elements array not found.");
-    }
+export function getUniqueDimensions(defaultFilters: any[]): string[] {
+  return [...new Set(
+    defaultFilters
+      .map((filter) => filter.dimension)
+      .filter((dim): dim is string => dim !== null && dim !== undefined)
+  )];
+}
+
+export function getFilterDimensions(rawParams: string[], uniqueDimensions: string[]): string[] {
+  if (rawParams.length > 0) {
+    return rawParams.filter((dim): dim is string => dim !== null && dim !== undefined);
+  } else {
+    return uniqueDimensions;
   }
+}
+
+export async function getDashboardListForUI(sdk: any, folderId: string) {
+  const dashboardsInFolder = await sdk.ok(sdk.search_dashboards({ folder_id: folderId }));
+  return dashboardsInFolder.map((d: any) => ({ id: d.id!, title: d.title! }));
 }
