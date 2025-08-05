@@ -1,3 +1,4 @@
+// common/sdk-config.ts
 import { NodeSettings, LookerNodeSDK } from '@looker/sdk-node';
 import { IApiSettings, IApiSection } from '@looker/sdk-rtl';
 
@@ -5,7 +6,7 @@ class EnvConfig extends NodeSettings {
   constructor(settings: IApiSettings) {
     super('', settings);
   }
-  
+
   readConfig(): IApiSection {
     return {
       client_id: process.env.LOOKERSDK_CLIENT_ID!,
