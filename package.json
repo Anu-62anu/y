@@ -6,20 +6,21 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "export": "next export"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
     "@hello-pangea/dnd": "^18.0.1",
+    "@looker/embed-sdk": "^2.0.6",
     "@looker/sdk": "^25.4.0",
     "@looker/sdk-node": "^25.4.0",
     "@looker/sdk-rtl": "^21.6.4",
     "install": "^0.13.0",
-    "next": "^15.2.2",
+    "next": "^15.4.5",
     "npm": "^11.4.2",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "@looker/embed-sdk": "^1.8.7",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
     "recharts": "^2.15.4"
   },
   "devDependencies": {
