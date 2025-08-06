@@ -6,9 +6,15 @@ const DragHandleIcon = () => (
   <span className="drag-handle-icon">☰</span>
 );
 
+interface MeasureOption {
+  value: string;
+  label: string;
+}
+
 interface ViewModePanelProps {
   selectedMeasure: string;
   setSelectedMeasure: (val: string) => void;
+  measureOptions: MeasureOption[];
   defaultColumns: string[];
   selectedColumns: string[];
   setSelectedColumns: (cols: string[]) => void;
@@ -23,6 +29,7 @@ interface ViewModePanelProps {
 export default function ViewModePanel({
   selectedMeasure,
   setSelectedMeasure,
+  measureOptions,
   defaultColumns,
   selectedColumns,
   setSelectedColumns,
@@ -68,12 +75,11 @@ export default function ViewModePanel({
             onChange={(e) => setSelectedMeasure(e.target.value)}
             className="filter-input"
           >
-            <option value="base_explore.count">Count</option>
-            <option value="base_explore.total_amount">Total Amount</option>
-            <option value="base_explore.total_quantity">Total Quantity</option>
-            <option value="base_explore.total_voucher_line_amount_exclude_freight">
-              Total Voucher Line Amount Exclude Freight
-            </option>
+            {measureOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
       </div>
