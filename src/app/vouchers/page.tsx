@@ -14,6 +14,13 @@ import { ChatMessage } from "../ChatPanel";
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
 console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
 
+const VOUCHER_MEASURE_OPTIONS = [
+  { value: "base_explore.count", label: "Count" },
+  { value: "base_explore.total_amount", label: "Total Amount" },
+  { value: "base_explore.total_quantity", label: "Total Quantity" },
+  { value: "base_explore.total_voucher_line_amount_exclude_freight", label: "Total Voucher Line Amount Exclude Freight" },
+];
+
 export default function PurchaseOrderDashboard() {
   // Dashboard state
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
@@ -562,6 +569,7 @@ export default function PurchaseOrderDashboard() {
           <ViewModePanel
             selectedMeasure={selectedMeasure}
             setSelectedMeasure={setSelectedMeasure}
+            measureOptions={VOUCHER_MEASURE_OPTIONS}
             defaultColumns={defaultColumns}
             selectedColumns={selectedColumns}
             setSelectedColumns={setSelectedColumns}
