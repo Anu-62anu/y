@@ -53,6 +53,13 @@ export default function Home() {
             <p>Dashboard Experiment</p>
           </div>
         </Link>
+
+        <Link href="/match_exceptions">
+          <div className="card">
+            <h2><b>Match Exceptions</b></h2>
+            <p>View Match Exceptions Dashboard</p>
+          </div>
+        </Link>
       </div>
     </div>
   );
