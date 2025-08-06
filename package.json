@@ -7,13 +7,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "export": "next export"
+    "export": "next export",
+    "test": "vitest"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
     "@hello-pangea/dnd": "^18.0.1",
     "@looker/embed-sdk": "^2.0.6",
-    "@looker/sdk": "^25.4.0",
+    "@looker/sdk": "^25.10.0",
     "@looker/sdk-node": "^25.4.0",
     "@looker/sdk-rtl": "^21.6.4",
     "install": "^0.13.0",
@@ -33,6 +34,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.2.2",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^1.6.0"
   }
 }
