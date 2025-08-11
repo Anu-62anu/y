@@ -49,14 +49,14 @@ export default function Home() {
         {/* Placeholder Sections 4 */}
         <Link href="/dashboard_experiment">
           <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
-            <h2 className="text-lg font-semibold">Dashboard Experiment</h2>
-            <p>Dashboard Experiment</p>
+            <h2 className="text-lg font-semibold">Open PO</h2>
+            <p>Open PO Dashboard</p>
           </div>
         </Link>
 
         <Link href="/match_exceptions">
-          <div className="card">
-            <h2><b>Match Exceptions</b></h2>
+          <div className="p-4 bg-white shadow-md rounded-lg border border-gray-200 cursor-pointer hover:shadow-lg transition">
+            <h2 className="text-lg font-semibold">Match Exceptions</h2>
             <p>View Match Exceptions Dashboard</p>
           </div>
         </Link>
