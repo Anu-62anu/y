@@ -1,660 +1,660 @@
-// "use client";
-// import { getEmbedSDK } from "@looker/embed-sdk";
-// import { useEffect, useState, useRef } from "react";
-// import "../styling.css";
+"use client";
+import { getEmbedSDK } from "@looker/embed-sdk";
+import { useEffect, useState, useRef } from "react";
+import "../styling.css";
 
-// // Component imports
-// import Header from '../Header';
-// import SaveAsModal from '../SaveAsModal';
-// import LeftPanel from '../leftpanel';
-// import RightPanel from '../RightPanel';
-// import ViewModePanel from '../ViewModePanel';
-// import { ChatMessage } from "../ChatPanel";
+// Component imports
+import Header from '../Header';
+import SaveAsModal from '../SaveAsModal';
+import LeftPanel from '../leftpanel';
+import RightPanel from '../RightPanel';
+import ViewModePanel from '../ViewModePanel';
+import { ChatMessage } from "../ChatPanel";
 
-// const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
-// const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
-// console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
+const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
+const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
+console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
 
-// const getVoucherMeasureOptions = () => {
-//   try {
-//     const envOptions = process.env.NEXT_PUBLIC_MATCH_EXCEPTIONS_OPTIONS;
-//     if (envOptions) {
-//       return JSON.parse(envOptions);
-//     }
-//   } catch (error) {
-//     console.error('Error parsing VOUCHER_MEASURE_OPTIONS from environment:', error);
-//   }
-// };
+const getVoucherMeasureOptions = () => {
+  try {
+    const envOptions = process.env.NEXT_PUBLIC_MATCH_EXCEPTIONS_OPTIONS;
+    if (envOptions) {
+      return JSON.parse(envOptions);
+    }
+  } catch (error) {
+    console.error('Error parsing VOUCHER_MEASURE_OPTIONS from environment:', error);
+  }
+};
 
-// const VOUCHER_MEASURE_OPTIONS = getVoucherMeasureOptions();
+const VOUCHER_MEASURE_OPTIONS = getVoucherMeasureOptions();
 
-// export default function PurchaseOrderDashboard() {
-//   // Dashboard state
-//   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
-//   const [loading, setLoading] = useState<boolean>(true);
-//   const [rightPanelLoading, setRightPanelLoading] = useState<boolean>(false);
-//   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
-//   const [error, setError] = useState<string | null>(null);
-//   const [currentDashboardId, setSelectedId] = useState<string | null>(null);
-//   const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
-//   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
-//   const [editMode, setEditMode] = useState<boolean>(false);
-//   const [dashboardConnection, setDashboardConnection] = useState<any>(null);
-//   const dashboardRef = useRef<HTMLDivElement>(null);
+export default function PurchaseOrderDashboard() {
+  // Dashboard state
+  const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [rightPanelLoading, setRightPanelLoading] = useState<boolean>(false);
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [currentDashboardId, setSelectedId] = useState<string | null>(null);
+  const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
+  const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
+  const [editMode, setEditMode] = useState<boolean>(false);
+  const [dashboardConnection, setDashboardConnection] = useState<any>(null);
+  const dashboardRef = useRef<HTMLDivElement>(null);
 
-//   // Filter state
-//   const [filters, setFilters] = useState<{ [key: string]: string }>({});
-//   const [searchInputs, setSearchInputs] = useState<{ [key: string]: string }>({});
-//   const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
-//   const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
-//   const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
-//   const [filterColumnOrder, setFilterColumnOrder] = useState<string[]>([]);
-//   const [dateRangeStatus, setDateRangeStatus] = useState<{ [col: string]: boolean }>({});
-//   const [chartViewStatus, setChartViewStatus] = useState<{ [col: string]: boolean }>({});
-//   const [sliderValues, setSliderValues] = useState<{ [filterName: string]: number }>({});
-//   const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
+  // Filter state
+  const [filters, setFilters] = useState<{ [key: string]: string }>({});
+  const [searchInputs, setSearchInputs] = useState<{ [key: string]: string }>({});
+  const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
+  const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
+  const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
+  const [filterColumnOrder, setFilterColumnOrder] = useState<string[]>([]);
+  const [dateRangeStatus, setDateRangeStatus] = useState<{ [col: string]: boolean }>({});
+  const [chartViewStatus, setChartViewStatus] = useState<{ [col: string]: boolean }>({});
+  const [sliderValues, setSliderValues] = useState<{ [filterName: string]: number }>({});
+  const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
 
-//   // Column and measure state
-//   const [selectedMeasure, setSelectedMeasure] = useState<string>(VOUCHER_MEASURE_OPTIONS.defaultMeasure);
-//   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
-//   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
-//   const [columnOrder, setColumnOrder] = useState<string[]>([]);
+  // Column and measure state
+  const [selectedMeasure, setSelectedMeasure] = useState<string>(VOUCHER_MEASURE_OPTIONS.defaultMeasure);
+  const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
+  const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
+  const [columnOrder, setColumnOrder] = useState<string[]>([]);
 
-//   // Chat state
-//   const [showChat, setShowChat] = useState<boolean>(false);
-//   const [chatInput, setChatInput] = useState<string>("");
-//   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-//   const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh");
-//   const [editIndex, setEditIndex] = useState<number | null>(null);
-//   const chatInputRef = useRef<HTMLInputElement | null>(null);
+  // Chat state
+  const [showChat, setShowChat] = useState<boolean>(false);
+  const [chatInput, setChatInput] = useState<string>("");
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh");
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
 
-//   // Modal state
-//   const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
-//   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
+  // Modal state
+  const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
+  const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
 
-//   // Initialize columnOrder when defaultColumns changes
-//   useEffect(() => {
-//     if (defaultColumns.length > 0 && columnOrder.length === 0) {
-//       const uniqueColumns = [...new Set(defaultColumns)];
-//       setColumnOrder(uniqueColumns);
-//     }
-//   }, [defaultColumns]);
+  // Initialize columnOrder when defaultColumns changes
+  useEffect(() => {
+    if (defaultColumns.length > 0 && columnOrder.length === 0) {
+      const uniqueColumns = [...new Set(defaultColumns)];
+      setColumnOrder(uniqueColumns);
+    }
+  }, [defaultColumns]);
 
-//   // Initialize filterColumnOrder when defaultColumns changes
-//   useEffect(() => {
-//     if (defaultColumns && defaultColumns.length > 0) {
-//       setFilterColumnOrder(defaultColumns);
-//     }
-//   }, [defaultColumns]);
+  // Initialize filterColumnOrder when defaultColumns changes
+  useEffect(() => {
+    if (defaultColumns && defaultColumns.length > 0) {
+      setFilterColumnOrder(defaultColumns);
+    }
+  }, [defaultColumns]);
 
-//   // Initialize and preserve dateRangeStatus from defaultFilters
-//   useEffect(() => {
-//     if (defaultFilters.length > 0) {
-//       const dateCols = defaultFilters
-//         .filter((f: any) => f.title.toLowerCase().includes("date"))
-//         .map((f: any) => f.dimension);
-//       const initialStatus = dateCols.reduce((acc, col) => {
-//         acc[col] = dateRangeStatus[col] || false;
-//         return acc;
-//       }, {} as { [col: string]: boolean });
-//       setDateRangeStatus(initialStatus);
-//     }
-//   }, [defaultFilters]);
+  // Initialize and preserve dateRangeStatus from defaultFilters
+  useEffect(() => {
+    if (defaultFilters.length > 0) {
+      const dateCols = defaultFilters
+        .filter((f: any) => f.title.toLowerCase().includes("date"))
+        .map((f: any) => f.dimension);
+      const initialStatus = dateCols.reduce((acc, col) => {
+        acc[col] = dateRangeStatus[col] || false;
+        return acc;
+      }, {} as { [col: string]: boolean });
+      setDateRangeStatus(initialStatus);
+    }
+  }, [defaultFilters]);
 
-//   // Initial fetch of the dashboard URL and default filters
-//   useEffect(() => {
-//     fetchDashboard();
-//   }, []);
+  // Initial fetch of the dashboard URL and default filters
+  useEffect(() => {
+    fetchDashboard();
+  }, []);
 
-//   // Trigger fetch when selectedDashboardId changes
-//   useEffect(() => {
-//     if (selectedDashboardId) {
-//       setLoadingMessage("Dashboard is changing");
-//       fetchDashboard(false, false, true, false);
-//     }
-//   }, [selectedDashboardId]);
+  // Trigger fetch when selectedDashboardId changes
+  useEffect(() => {
+    if (selectedDashboardId) {
+      setLoadingMessage("Dashboard is changing");
+      fetchDashboard(false, false, true, false);
+    }
+  }, [selectedDashboardId]);
 
-//   // Fetch dashboard data from backend
-//   const fetchDashboard = async (
-//     isUpdate: boolean = false,
-//     isSave: boolean = false,
-//     switchDashboard: boolean = false,
-//     saveWorkStatus: boolean = false,
-//     chatStatus: boolean = false,
-//     chatInput: string = ""
-//   ) => {
-//     try {
-//       if (saveWorkStatus || (isUpdate && !isSave) || chatStatus) {
-//         setRightPanelLoading(true);
-//       } else {
-//         setLoading(true);
-//       }
-//       setError(null);
+  // Fetch dashboard data from backend
+  const fetchDashboard = async (
+    isUpdate: boolean = false,
+    isSave: boolean = false,
+    switchDashboard: boolean = false,
+    saveWorkStatus: boolean = false,
+    chatStatus: boolean = false,
+    chatInput: string = ""
+  ) => {
+    try {
+      if (saveWorkStatus || (isUpdate && !isSave) || chatStatus) {
+        setRightPanelLoading(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
 
-//       const queryString = new URLSearchParams({
-//         measure: selectedMeasure,
-//         ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
-//         ...Object.entries(filters).reduce((acc, [key, value]) => {
-//           if (value.trim()) acc[key] = value;
-//           return acc;
-//         }, {} as Record<string, string>),
-//       });
+      const queryString = new URLSearchParams({
+        measure: selectedMeasure,
+        ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
+        ...Object.entries(filters).reduce((acc, [key, value]) => {
+          if (value.trim()) acc[key] = value;
+          return acc;
+        }, {} as Record<string, string>),
+      });
 
-//       columnOrder
-//         .filter((col) => selectedColumns.includes(col))
-//         .forEach((col) => {
-//           queryString.append("columns", col);
-//         });
-//       selectedFilterColumns.forEach((dim) => {
-//         queryString.append("filterDimensions", dim);
-//       });
+      columnOrder
+        .filter((col) => selectedColumns.includes(col))
+        .forEach((col) => {
+          queryString.append("columns", col);
+        });
+      selectedFilterColumns.forEach((dim) => {
+        queryString.append("filterDimensions", dim);
+      });
 
-//       if (isUpdate && !isSave) {
-//         queryString.set("dashboard_update", "true");
-//       }
-//       if (isSave) {
-//         queryString.set("dashboard_save", "true");
-//         queryString.set("dashboard_title", newDashboardTitle);
-//       }
-//       if (switchDashboard) {
-//         queryString.set("switch_dashboard", "true");
-//         queryString.set("selected_dashboard_id", selectedDashboardId!);
-//       }
-//       if (saveWorkStatus) {
-//         queryString.set("save_work_status", "true");
-//       }
-//       if (chatStatus) {
-//         queryString.set("chat_status", "true");
-//         queryString.set("chat_input", chatInput);
-//       }
+      if (isUpdate && !isSave) {
+        queryString.set("dashboard_update", "true");
+      }
+      if (isSave) {
+        queryString.set("dashboard_save", "true");
+        queryString.set("dashboard_title", newDashboardTitle);
+      }
+      if (switchDashboard) {
+        queryString.set("switch_dashboard", "true");
+        queryString.set("selected_dashboard_id", selectedDashboardId!);
+      }
+      if (saveWorkStatus) {
+        queryString.set("save_work_status", "true");
+      }
+      if (chatStatus) {
+        queryString.set("chat_status", "true");
+        queryString.set("chat_input", chatInput);
+      }
 
       
 
-//       const response = await fetch(`${apiBasePath}${VOUCHER_MEASURE_OPTIONS.endpoint}?${queryString.toString()}`, {
-//         method: "POST",
-//         headers: { "Content-Type": "application/json" },
-//       });
-//       const data = await response.json();
+      const response = await fetch(`${apiBasePath}${VOUCHER_MEASURE_OPTIONS.endpoint}?${queryString.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await response.json();
 
-//       if (response.ok) {
-//         if (chatStatus && data.parsedParams) {
-//           const parsed = data.parsedParams;
-//           if (parsed.columns) setSelectedColumns(parsed.columns);
-//           if (parsed.filters) {
-//             setFilters(parsed.filters);
-//             const initialFilterValues = Object.entries(parsed.filters).reduce((acc: any, [key, value]) => {
-//               acc[key] = [value as string];
-//               return acc;
-//             }, {});
-//             setSelectedFilterValues(initialFilterValues);
-//             setSearchInputs((prev: any) =>
-//               Object.keys(prev).reduce((acc: any, key) => {
-//                 acc[key] = "";
-//                 return acc;
-//               }, {})
-//             );
-//           }
-//           if (parsed.filterColumns) setSelectedFilterColumns(parsed.filterColumns);
-//           if (parsed.measure) setSelectedMeasure(parsed.measure);
-//         }
+      if (response.ok) {
+        if (chatStatus && data.parsedParams) {
+          const parsed = data.parsedParams;
+          if (parsed.columns) setSelectedColumns(parsed.columns);
+          if (parsed.filters) {
+            setFilters(parsed.filters);
+            const initialFilterValues = Object.entries(parsed.filters).reduce((acc: any, [key, value]) => {
+              acc[key] = [value as string];
+              return acc;
+            }, {});
+            setSelectedFilterValues(initialFilterValues);
+            setSearchInputs((prev: any) =>
+              Object.keys(prev).reduce((acc: any, key) => {
+                acc[key] = "";
+                return acc;
+              }, {})
+            );
+          }
+          if (parsed.filterColumns) setSelectedFilterColumns(parsed.filterColumns);
+          if (parsed.measure) setSelectedMeasure(parsed.measure);
+        }
 
-//         setLookerDashboardUrl(data.embedUrl);
-//         setDefaultFilters(data.filters || []);
-//         if (data.dashboardId) {
-//           setSelectedId(data.dashboardId);
-//         }
-//         if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
-//           setDefaultColumns(data.default_columns);
-//           setSelectedColumns(data.default_columns);
-//         }
-//         if (switchDashboard) {
-//           setSelectedDashboardId(null);
-//           const initialFilters = data.filters.reduce((acc: any, f: any) => {
-//             acc[f.name] = "";
-//             return acc;
-//           }, {});
-//           setFilters(initialFilters);
-//           const initialSearchInputs = data.filters.reduce((acc: any, f: any) => {
-//             acc[f.name] = "";
-//             return acc;
-//           }, {});
-//           setSearchInputs(initialSearchInputs);
-//           setSelectedFilterValues({});
-//         }
-//         if (data.dashboardList && Array.isArray(data.dashboardList)) {
-//           setDashboardOptions(data.dashboardList);
-//         }
-//         if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
-//           const initialSelected = data.filters.map((f: any) => f.dimension);
-//           setSelectedFilterColumns(initialSelected);
-//         }
-//         if (data.filterNameMap) {
-//           setFilterNameMap(data.filterNameMap);
-//         }
-//         const dateCols = data.filters
-//           .filter((f: any) => f.title.toLowerCase().includes("date"))
-//           .map((f: any) => f.dimension) as string[];
-//         const newDateRangeStatus = dateCols.reduce((acc, col) => {
-//           acc[col] = false;
-//           return acc;
-//         }, {} as Record<string, boolean>);
-//         setDateRangeStatus(newDateRangeStatus);
-//       } else {
-//         throw new Error(data.error || "Failed to load dashboard.");
-//       }
-//     } catch (err) {
-//       setError(err instanceof Error ? err.message : "Unknown error");
-//     } finally {
-//       setLoading(false);
-//       setRightPanelLoading(false);
-//       setLoadingMessage(null);
-//       if (isSave) {
-//         setShowSaveAsModal(false);
-//         setNewDashboardTitle("");
-//       }
-//     }
-//   };
+        setLookerDashboardUrl(data.embedUrl);
+        setDefaultFilters(data.filters || []);
+        if (data.dashboardId) {
+          setSelectedId(data.dashboardId);
+        }
+        if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
+          setDefaultColumns(data.default_columns);
+          setSelectedColumns(data.default_columns);
+        }
+        if (switchDashboard) {
+          setSelectedDashboardId(null);
+          const initialFilters = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setFilters(initialFilters);
+          const initialSearchInputs = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setSearchInputs(initialSearchInputs);
+          setSelectedFilterValues({});
+        }
+        if (data.dashboardList && Array.isArray(data.dashboardList)) {
+          setDashboardOptions(data.dashboardList);
+        }
+        if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
+          const initialSelected = data.filters.map((f: any) => f.dimension);
+          setSelectedFilterColumns(initialSelected);
+        }
+        if (data.filterNameMap) {
+          setFilterNameMap(data.filterNameMap);
+        }
+        const dateCols = data.filters
+          .filter((f: any) => f.title.toLowerCase().includes("date"))
+          .map((f: any) => f.dimension) as string[];
+        const newDateRangeStatus = dateCols.reduce((acc, col) => {
+          acc[col] = false;
+          return acc;
+        }, {} as Record<string, boolean>);
+        setDateRangeStatus(newDateRangeStatus);
+      } else {
+        throw new Error(data.error || "Failed to load dashboard.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+      setRightPanelLoading(false);
+      setLoadingMessage(null);
+      if (isSave) {
+        setShowSaveAsModal(false);
+        setNewDashboardTitle("");
+      }
+    }
+  };
 
-//   // Apply filters function
-//   const applyFilters = async () => {
-//   try {
-//     setRightPanelLoading(true);
-//     setLoadingMessage("Applying filters...");
+  // Apply filters function
+  const applyFilters = async () => {
+  try {
+    setRightPanelLoading(true);
+    setLoadingMessage("Applying filters...");
     
-//     if (!dashboardConnection) {
-//       console.error("Dashboard connection not established yet!");
-//       setError("Dashboard is not ready.");
-//       return;
-//     }
+    if (!dashboardConnection) {
+      console.error("Dashboard connection not established yet!");
+      setError("Dashboard is not ready.");
+      return;
+    }
 
-//     // Build filter update using actual filter names (not titles)
-//     const finalFilters: Record<string, string> = {};
+    // Build filter update using actual filter names (not titles)
+    const finalFilters: Record<string, string> = {};
     
-//     // Use defaultFilters to get the correct filter names that Looker expects
-//     defaultFilters
-//       .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-//       .forEach((filter) => {
-//         const values = selectedFilterValues[filter.name] || [];
-//         const filterValue = values.length > 0 ? values.join(", ") : "";
+    // Use defaultFilters to get the correct filter names that Looker expects
+    defaultFilters
+      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+      .forEach((filter) => {
+        const values = selectedFilterValues[filter.name] || [];
+        const filterValue = values.length > 0 ? values.join(", ") : "";
         
-//         // Use the actual filter name that Looker expects
-//         finalFilters[filter.name] = filterValue;
+        // Use the actual filter name that Looker expects
+        finalFilters[filter.name] = filterValue;
         
-//         console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
-//       });
+        console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
+      });
 
-//     console.log("Final filters being applied to dashboard:", finalFilters);
+    console.log("Final filters being applied to dashboard:", finalFilters);
     
-//     // Update the dashboard filters
-//     await dashboardConnection.updateFilters(finalFilters);
-//     await dashboardConnection.run(); // force re-run with new filters
+    // Update the dashboard filters
+    await dashboardConnection.updateFilters(finalFilters);
+    await dashboardConnection.run(); // force re-run with new filters
     
-//     console.log("Filters applied successfully to dashboard!");
+    console.log("Filters applied successfully to dashboard!");
     
-//     // Update local state to match what was applied
-//     setFilters(finalFilters);
+    // Update local state to match what was applied
+    setFilters(finalFilters);
     
-//   } catch (err) {
-//     console.error("Error applying filters:", err);
-//     setError("Failed to apply filters.");
-//   } finally {
-//     setRightPanelLoading(false);
-//     setLoadingMessage(null);
-//   }
-// };
+  } catch (err) {
+    console.error("Error applying filters:", err);
+    setError("Failed to apply filters.");
+  } finally {
+    setRightPanelLoading(false);
+    setLoadingMessage(null);
+  }
+};
 
-//   // Sync filters from dashboard
-//   const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
-//     const updatedFilters: Record<string, string> = {};
-//     const updatedSelectedFilterValues: Record<string, string[]> = {};
-//     Object.entries(dashboardFilters).forEach(([filterName, value]) => {
-//       updatedFilters[filterName] = value;
-//       updatedSelectedFilterValues[filterName] = value
-//         ? value.split(",").map((v: string) => v.trim())
-//         : [];
-//     });
+  // Sync filters from dashboard
+  const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
+    const updatedFilters: Record<string, string> = {};
+    const updatedSelectedFilterValues: Record<string, string[]> = {};
+    Object.entries(dashboardFilters).forEach(([filterName, value]) => {
+      updatedFilters[filterName] = value;
+      updatedSelectedFilterValues[filterName] = value
+        ? value.split(",").map((v: string) => v.trim())
+        : [];
+    });
 
-//     setFilters(updatedFilters);
-//     setSelectedFilterValues(updatedSelectedFilterValues);
-//     console.log("Synced filters from dashboard:", updatedFilters);
-//   };
+    setFilters(updatedFilters);
+    setSelectedFilterValues(updatedSelectedFilterValues);
+    console.log("Synced filters from dashboard:", updatedFilters);
+  };
 
-//   // Handle chat submission
-//   const handleChatSubmit = async (e: React.FormEvent) => {
-//     e.preventDefault();
-//     if (!chatInput.trim()) return;
+  // Handle chat submission
+  const handleChatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
 
-//     let updatedChatHistory = [...chatHistory];
-//     if (editIndex !== null) {
-//       updatedChatHistory[editIndex] = { role: "user", content: chatInput, editable: true, index: editIndex };
-//       setEditIndex(null);
-//     } else if (chatHistory.length > 0 && chatHistory[chatHistory.length - 1].content === chatInput) {
-//       updatedChatHistory[chatHistory.length - 1] = { role: "user", content: chatInput, editable: true, index: chatHistory.length - 1 };
-//     } else {
-//       updatedChatHistory.push({ role: "user", content: chatInput, editable: true, index: chatHistory.length });
-//     }
-//     setChatHistory(updatedChatHistory);
-//     setLoadingMessage("Processing...");
+    let updatedChatHistory = [...chatHistory];
+    if (editIndex !== null) {
+      updatedChatHistory[editIndex] = { role: "user", content: chatInput, editable: true, index: editIndex };
+      setEditIndex(null);
+    } else if (chatHistory.length > 0 && chatHistory[chatHistory.length - 1].content === chatInput) {
+      updatedChatHistory[chatHistory.length - 1] = { role: "user", content: chatInput, editable: true, index: chatHistory.length - 1 };
+    } else {
+      updatedChatHistory.push({ role: "user", content: chatInput, editable: true, index: chatHistory.length });
+    }
+    setChatHistory(updatedChatHistory);
+    setLoadingMessage("Processing...");
 
-//     try {
-//       let finalInput = "";
+    try {
+      let finalInput = "";
 
-//       if (IS_EMBED) {
-//         finalInput =
-//           chatMode === "cumulative"
-//             ? updatedChatHistory
-//                 .filter((msg) => msg.role === "user")
-//                 .map((msg) => msg.content)
-//                 .join(" ")
-//             : chatInput;
-//       } else {
-//         if (chatMode === "cumulative") {
-//           const userQueries = updatedChatHistory.filter((msg) => msg.role === "user");
-//           const latestQueries = new Map<number, string>();
-//           userQueries.forEach((msg) => {
-//             latestQueries.set(msg.index!, msg.content);
-//           });
-//           finalInput = Array.from(latestQueries.values()).join(" ");
-//         } else {
-//           finalInput = chatInput;
-//         }
-//       }
+      if (IS_EMBED) {
+        finalInput =
+          chatMode === "cumulative"
+            ? updatedChatHistory
+                .filter((msg) => msg.role === "user")
+                .map((msg) => msg.content)
+                .join(" ")
+            : chatInput;
+      } else {
+        if (chatMode === "cumulative") {
+          const userQueries = updatedChatHistory.filter((msg) => msg.role === "user");
+          const latestQueries = new Map<number, string>();
+          userQueries.forEach((msg) => {
+            latestQueries.set(msg.index!, msg.content);
+          });
+          finalInput = Array.from(latestQueries.values()).join(" ");
+        } else {
+          finalInput = chatInput;
+        }
+      }
 
-//       setChatInput("");
-//       await fetchDashboard(false, false, false, false, true, finalInput);
-//     } catch (err) {
-//       console.error("Error:", err);
-//       setChatHistory((prev) => [
-//         ...prev,
-//         { role: "assistant", content: "Sorry, something went wrong." },
-//       ]);
-//     } finally {
-//       setLoadingMessage(null);
-//       if (chatInputRef.current) chatInputRef.current.focus();
-//     }
-//   };
+      setChatInput("");
+      await fetchDashboard(false, false, false, false, true, finalInput);
+    } catch (err) {
+      console.error("Error:", err);
+      setChatHistory((prev) => [
+        ...prev,
+        { role: "assistant", content: "Sorry, something went wrong." },
+      ]);
+    } finally {
+      setLoadingMessage(null);
+      if (chatInputRef.current) chatInputRef.current.focus();
+    }
+  };
 
-//   // Handle editing previous chat input
-//   const handleEditChat = (index: number) => {
-//     const editedMessage = chatHistory[index].content;
-//     setChatInput(editedMessage);
-//     setEditIndex(index);
-//     setTimeout(() => {
-//       if (chatInputRef.current) {
-//         chatInputRef.current.focus();
-//         chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length);
-//       }
-//     }, 0);
+  // Handle editing previous chat input
+  const handleEditChat = (index: number) => {
+    const editedMessage = chatHistory[index].content;
+    setChatInput(editedMessage);
+    setEditIndex(index);
+    setTimeout(() => {
+      if (chatInputRef.current) {
+        chatInputRef.current.focus();
+        chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length);
+      }
+    }, 0);
 
-//     setChatHistory((prev) => {
-//       const newHistory = [...prev];
-//       newHistory[index] = { role: "user", content: editedMessage, editable: true, index: index };
-//       return newHistory;
-//     });
-//   };
+    setChatHistory((prev) => {
+      const newHistory = [...prev];
+      newHistory[index] = { role: "user", content: editedMessage, editable: true, index: index };
+      return newHistory;
+    });
+  };
 
-//   // Handle deleting a chat message
-//   const handleDeleteChat = (index: number) => {
-//     setChatHistory((prev) => {
-//       const newHistory = prev.filter((_, i) => i !== index);
-//       return newHistory.map((msg, i) => ({ ...msg, index: i }));
-//     });
-//   };
+  // Handle deleting a chat message
+  const handleDeleteChat = (index: number) => {
+    setChatHistory((prev) => {
+      const newHistory = prev.filter((_, i) => i !== index);
+      return newHistory.map((msg, i) => ({ ...msg, index: i }));
+    });
+  };
 
-//   // Handle clearing chat history
-//   const handleEraseAll = () => {
-//     setChatHistory([]);
-//     setChatInput("");
-//     setEditIndex(null);
-//   };
+  // Handle clearing chat history
+  const handleEraseAll = () => {
+    setChatHistory([]);
+    setChatInput("");
+    setEditIndex(null);
+  };
 
-//   // Toggle between Edit and View modes
-//   const toggleEditMode = async () => {
-//     setLoadingMessage("Mode is changing");
-//     setEditMode(!editMode);
-//     setLoadingMessage(null);
-//   };
+  // Toggle between Edit and View modes
+  const toggleEditMode = async () => {
+    setLoadingMessage("Mode is changing");
+    setEditMode(!editMode);
+    setLoadingMessage(null);
+  };
 
-//   // Toggle between Filter view and Chat
-//   const toggleView = (view: "filters" | "chat") => {
-//     setShowChat(view === "chat");
-//     if (view === "chat" && chatInputRef.current) chatInputRef.current.focus();
-//   };
+  // Toggle between Filter view and Chat
+  const toggleView = (view: "filters" | "chat") => {
+    setShowChat(view === "chat");
+    if (view === "chat" && chatInputRef.current) chatInputRef.current.focus();
+  };
 
-//   // Handle save functionality
-//   const handleSave = () => {
-//     setLoading(true);
-//     setLoadingMessage("Applying changes...");
-//     fetchDashboard(true, false, false, false);
-//   };
+  // Handle save functionality
+  const handleSave = () => {
+    setLoading(true);
+    setLoadingMessage("Applying changes...");
+    fetchDashboard(true, false, false, false);
+  };
 
-//   // Handle save as functionality
-//   const handleSaveAs = () => {
-//     if (newDashboardTitle.trim()) {
-//       setLoading(true);
-//       setLoadingMessage("Saving new dashboard...");
-//       fetchDashboard(false, true, false, false);
-//     }
-//   };
+  // Handle save as functionality
+  const handleSaveAs = () => {
+    if (newDashboardTitle.trim()) {
+      setLoading(true);
+      setLoadingMessage("Saving new dashboard...");
+      fetchDashboard(false, true, false, false);
+    }
+  };
 
-//   // Handle save as modal cancel
-//   const handleSaveAsCancel = () => {
-//     setShowSaveAsModal(false);
-//     setNewDashboardTitle("");
-//   };
+  // Handle save as modal cancel
+  const handleSaveAsCancel = () => {
+    setShowSaveAsModal(false);
+    setNewDashboardTitle("");
+  };
 
-//   // Initialize Embed SDK
-//   useEffect(() => {
-//     if (editMode || !lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
+  // Initialize Embed SDK
+  useEffect(() => {
+    if (editMode || !lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
 
-//     const url = new URL(lookerDashboardUrl);
-//     const hostUrl = `${url.protocol}//${url.hostname}`;
-//     console.log("Host URL:", hostUrl);
+    const url = new URL(lookerDashboardUrl);
+    const hostUrl = `${url.protocol}//${url.hostname}`;
+    console.log("Host URL:", hostUrl);
 
-//     const setupConnection = (connection: any) => {
-//       const runButton = document.querySelector('#run');
-//       if (runButton) {
-//         runButton.addEventListener('click', () => {
-//           connection.asDashboardConnection().run();
-//         });
-//       }
-//     };
+    const setupConnection = (connection: any) => {
+      const runButton = document.querySelector('#run');
+      if (runButton) {
+        runButton.addEventListener('click', () => {
+          connection.asDashboardConnection().run();
+        });
+      }
+    };
 
-//     const initEmbedDashboard = async () => {
-//       try {
-//         const embedSDK = getEmbedSDK();
-//         try {
-//           embedSDK.init(hostUrl);
-//         } catch (err) {
-//           console.error("Error initializing Embed SDK:", err);
-//         }
+    const initEmbedDashboard = async () => {
+      try {
+        const embedSDK = getEmbedSDK();
+        try {
+          embedSDK.init(hostUrl);
+        } catch (err) {
+          console.error("Error initializing Embed SDK:", err);
+        }
 
-//         const appliedFilters: Record<string, string> = {};
-//         Object.entries(filters).forEach(([key, value]) => {
-//           if (value.trim()) appliedFilters[key] = value;
-//         });
+        const appliedFilters: Record<string, string> = {};
+        Object.entries(filters).forEach(([key, value]) => {
+          if (value.trim()) appliedFilters[key] = value;
+        });
 
-//         const connection = await embedSDK
-//           .createDashboardWithId(currentDashboardId)
-//           .appendTo('#dashboard')
-//           .withParams({
-//             _theme: JSON.stringify({}),
-//             ...appliedFilters,
-//           })
-//           .withDynamicIFrameHeight()
-//           .on("dashboard:run:start", () => {
-//           console.log("Dashboard run started");
-//           setRightPanelLoading(true);
-//         })
-//         .on("dashboard:run:complete", () => {
-//           console.log("Dashboard run completed");
-//           setRightPanelLoading(false);
-//         })
-//           .on("dashboard:filters:changed", (filters) => {
-//             syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
-//           })
-//           .on("page:properties:changed", ({ height }) => {
-//             const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
-//             if (height && height > 100 && iframe) {
-//               iframe.style.height = `${height}px`;
-//             }
-//           })
-//           .on("dashboard:render:fail", (error: Error) => {
-//             console.error("Dashboard render failed:", error);
-//             setError("Failed to render dashboard.");
-//           })
-//           .build()
-//           .connect();
+        const connection = await embedSDK
+          .createDashboardWithId(currentDashboardId)
+          .appendTo('#dashboard')
+          .withParams({
+            _theme: JSON.stringify({}),
+            ...appliedFilters,
+          })
+          .withDynamicIFrameHeight()
+          .on("dashboard:run:start", () => {
+          console.log("Dashboard run started");
+          setRightPanelLoading(true);
+        })
+        .on("dashboard:run:complete", () => {
+          console.log("Dashboard run completed");
+          setRightPanelLoading(false);
+        })
+          .on("dashboard:filters:changed", (filters) => {
+            syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
+          })
+          .on("page:properties:changed", ({ height }) => {
+            const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+            if (height && height > 100 && iframe) {
+              iframe.style.height = `${height}px`;
+            }
+          })
+          .on("dashboard:render:fail", (error: Error) => {
+            console.error("Dashboard render failed:", error);
+            setError("Failed to render dashboard.");
+          })
+          .build()
+          .connect();
 
-//         setDashboardConnection(connection);
+        setDashboardConnection(connection);
 
-//         if (connection.getPageType() === 'dashboards') {
-//           await connection.asDashboardConnection().run();
-//         }
+        if (connection.getPageType() === 'dashboards') {
+          await connection.asDashboardConnection().run();
+        }
 
-//         setTimeout(() => {
-//           const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
-//           if (iframe) {
-//             iframe.style.setProperty("width", "100%", "important");
-//             iframe.style.setProperty("min-height", "800px", "important");
-//             iframe.style.setProperty("height", "800px", "important");
-//             iframe.style.setProperty("display", "block", "important");
-//             iframe.style.setProperty("overflow", "hidden", "important");
-//             iframe.style.setProperty("border", "none", "important");
-//           }
-//         }, 1500);
+        setTimeout(() => {
+          const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+          if (iframe) {
+            iframe.style.setProperty("width", "100%", "important");
+            iframe.style.setProperty("min-height", "800px", "important");
+            iframe.style.setProperty("height", "800px", "important");
+            iframe.style.setProperty("display", "block", "important");
+            iframe.style.setProperty("overflow", "hidden", "important");
+            iframe.style.setProperty("border", "none", "important");
+          }
+        }, 1500);
 
-//         setupConnection(connection);
-//       } catch (err) {
-//         console.error("Error connecting to dashboard:", err);
-//         setError("Failed to connect to dashboard.");
-//       }
-//     };
+        setupConnection(connection);
+      } catch (err) {
+        console.error("Error connecting to dashboard:", err);
+        setError("Failed to connect to dashboard.");
+      }
+    };
 
-//     if (dashboardRef.current) dashboardRef.current.innerHTML = "";
+    if (dashboardRef.current) dashboardRef.current.innerHTML = "";
 
-//     initEmbedDashboard();
+    initEmbedDashboard();
 
-//     return () => {
-//       if (dashboardConnection && dashboardConnection._connection) {
-//         console.log("Disconnecting previous dashboard connection.");
-//         dashboardConnection._connection.disconnect();
-//       }
-//       setDashboardConnection(null);
-//     };
-//   }, [lookerDashboardUrl, currentDashboardId, editMode]);
+    return () => {
+      if (dashboardConnection && dashboardConnection._connection) {
+        console.log("Disconnecting previous dashboard connection.");
+        dashboardConnection._connection.disconnect();
+      }
+      setDashboardConnection(null);
+    };
+  }, [lookerDashboardUrl, currentDashboardId, editMode]);
 
-//   return (
-//     <div className="min-h-screen">
-//       {/* Header */}
-//       <Header
-//         IS_EMBED={IS_EMBED}
-//         editMode={editMode}
-//         toggleEditMode={toggleEditMode}
-//         dashboardOptions={dashboardOptions}
-//         currentDashboardId={currentDashboardId}
-//         selectedDashboardId={selectedDashboardId}
-//         setSelectedDashboardId={setSelectedDashboardId}
-//         setShowSaveAsModal={setShowSaveAsModal}
-//         onSave={handleSave}
-//       />
+  return (
+    <div className="min-h-screen">
+      {/* Header */}
+      <Header
+        IS_EMBED={IS_EMBED}
+        editMode={editMode}
+        toggleEditMode={toggleEditMode}
+        dashboardOptions={dashboardOptions}
+        currentDashboardId={currentDashboardId}
+        selectedDashboardId={selectedDashboardId}
+        setSelectedDashboardId={setSelectedDashboardId}
+        setShowSaveAsModal={setShowSaveAsModal}
+        onSave={handleSave}
+      />
 
-//       {/* Save As Modal */}
-//       <SaveAsModal
-//         show={showSaveAsModal}
-//         newDashboardTitle={newDashboardTitle}
-//         setNewDashboardTitle={setNewDashboardTitle}
-//         onCancel={handleSaveAsCancel}
-//         onSave={handleSaveAs}
-//       />
+      {/* Save As Modal */}
+      <SaveAsModal
+        show={showSaveAsModal}
+        newDashboardTitle={newDashboardTitle}
+        setNewDashboardTitle={setNewDashboardTitle}
+        onCancel={handleSaveAsCancel}
+        onSave={handleSaveAs}
+      />
 
-//       {/* Main Content */}
-//       <div className="main-content">
-//         {/* Full Screen Loading Overlay */}
-//         {loading && (
-//           <div className="loading-overlay">
-//             <div className="loading-content">
-//               <p className="loading-message">{loadingMessage || "Loading dashboard..."}</p>
-//             </div>
-//           </div>
-//         )}
+      {/* Main Content */}
+      <div className="main-content">
+        {/* Full Screen Loading Overlay */}
+        {loading && (
+          <div className="loading-overlay">
+            <div className="loading-content">
+              <p className="loading-message">{loadingMessage || "Loading dashboard..."}</p>
+            </div>
+          </div>
+        )}
 
-//         {editMode ? (
-//           // Edit Mode - Full Width Panel
-//           <ViewModePanel
-//             selectedMeasure={selectedMeasure}
-//             setSelectedMeasure={setSelectedMeasure}
-//             measureOptions={VOUCHER_MEASURE_OPTIONS.measures}
-//             defaultColumns={defaultColumns}
-//             selectedColumns={selectedColumns}
-//             setSelectedColumns={setSelectedColumns}
-//             columnOrder={columnOrder}
-//             setColumnOrder={setColumnOrder}
-//             selectedFilterColumns={selectedFilterColumns}
-//             setSelectedFilterColumns={setSelectedFilterColumns}
-//             filterColumnOrder={filterColumnOrder}
-//             setFilterColumnOrder={setFilterColumnOrder}
-//           />
-//         ) : (
-//           // View Mode - Two Panels
-//           <div className="panel-container">
-//             {/* Left Panel (Filters or Chat) */}
-//             <LeftPanel
-//               showChat={showChat}
-//               toggleView={toggleView}
-//               // Chat Props
-//               chatInput={chatInput}
-//               setChatInput={setChatInput}
-//               chatHistory={chatHistory}
-//               setChatHistory={setChatHistory}
-//               chatMode={chatMode}
-//               setChatMode={setChatMode}
-//               onChatSubmit={handleChatSubmit}
-//               onEditChat={handleEditChat}
-//               onDeleteChat={handleDeleteChat}
-//               onEraseAll={handleEraseAll}
-//               chatInputRef={chatInputRef}
-//               editIndex={editIndex}
-//               // Filter Props
-//               IS_EMBED={IS_EMBED}
-//               filters={filters}
-//               setFilters={setFilters}
-//               defaultFilters={defaultFilters}
-//               selectedFilterColumns={selectedFilterColumns}
-//               searchInputs={searchInputs}
-//               setSearchInputs={setSearchInputs}
-//               selectedFilterValues={selectedFilterValues}
-//               setSelectedFilterValues={setSelectedFilterValues}
-//               applyFilters={IS_EMBED ? applyFilters : () => {
-//                 setRightPanelLoading(true);
-//                 setLoadingMessage("Applying filters");
-//                 fetchDashboard(false, false, false, true);
-//               }}
-//               saveDefaultFilters={() => {
-//                 setRightPanelLoading(true);
-//                 setLoadingMessage("Saving default filters");
-//                 fetchDashboard(true, false, false, false);
-//               }}
-//               dateRangeStatus={dateRangeStatus}
-//               setDateRangeStatus={setDateRangeStatus}
-//               chartViewStatus={chartViewStatus}
-//               setChartViewStatus={setChartViewStatus}
-//               sliderValues={sliderValues}
-//               setSliderValues={setSliderValues}
-//             />
+        {editMode ? (
+          // Edit Mode - Full Width Panel
+          <ViewModePanel
+            selectedMeasure={selectedMeasure}
+            setSelectedMeasure={setSelectedMeasure}
+            measureOptions={VOUCHER_MEASURE_OPTIONS.measures}
+            defaultColumns={defaultColumns}
+            selectedColumns={selectedColumns}
+            setSelectedColumns={setSelectedColumns}
+            columnOrder={columnOrder}
+            setColumnOrder={setColumnOrder}
+            selectedFilterColumns={selectedFilterColumns}
+            setSelectedFilterColumns={setSelectedFilterColumns}
+            filterColumnOrder={filterColumnOrder}
+            setFilterColumnOrder={setFilterColumnOrder}
+          />
+        ) : (
+          // View Mode - Two Panels
+          <div className="panel-container">
+            {/* Left Panel (Filters or Chat) */}
+            <LeftPanel
+              showChat={showChat}
+              toggleView={toggleView}
+              // Chat Props
+              chatInput={chatInput}
+              setChatInput={setChatInput}
+              chatHistory={chatHistory}
+              setChatHistory={setChatHistory}
+              chatMode={chatMode}
+              setChatMode={setChatMode}
+              onChatSubmit={handleChatSubmit}
+              onEditChat={handleEditChat}
+              onDeleteChat={handleDeleteChat}
+              onEraseAll={handleEraseAll}
+              chatInputRef={chatInputRef}
+              editIndex={editIndex}
+              // Filter Props
+              IS_EMBED={IS_EMBED}
+              filters={filters}
+              setFilters={setFilters}
+              defaultFilters={defaultFilters}
+              selectedFilterColumns={selectedFilterColumns}
+              searchInputs={searchInputs}
+              setSearchInputs={setSearchInputs}
+              selectedFilterValues={selectedFilterValues}
+              setSelectedFilterValues={setSelectedFilterValues}
+              applyFilters={IS_EMBED ? applyFilters : () => {
+                setRightPanelLoading(true);
+                setLoadingMessage("Applying filters");
+                fetchDashboard(false, false, false, true);
+              }}
+              saveDefaultFilters={() => {
+                setRightPanelLoading(true);
+                setLoadingMessage("Saving default filters");
+                fetchDashboard(true, false, false, false);
+              }}
+              dateRangeStatus={dateRangeStatus}
+              setDateRangeStatus={setDateRangeStatus}
+              chartViewStatus={chartViewStatus}
+              setChartViewStatus={setChartViewStatus}
+              sliderValues={sliderValues}
+              setSliderValues={setSliderValues}
+            />
 
-//             {/* Right Panel (Dashboard) */}
-//             <RightPanel
-//               IS_EMBED={IS_EMBED}
-//               rightPanelLoading={rightPanelLoading}
-//               loadingMessage={loadingMessage}
-//               error={error}
-//               lookerDashboardUrl={lookerDashboardUrl}
-//               dashboardRef={dashboardRef}
-//             />
-//           </div>
-//         )}
-//       </div>
-//     </div>
-//   );
-// }
+            {/* Right Panel (Dashboard) */}
+            <RightPanel
+              IS_EMBED={IS_EMBED}
+              rightPanelLoading={rightPanelLoading}
+              loadingMessage={loadingMessage}
+              error={error}
+              lookerDashboardUrl={lookerDashboardUrl}
+              dashboardRef={dashboardRef}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
