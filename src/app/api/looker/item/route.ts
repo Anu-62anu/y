@@ -1,4 +1,3 @@
-// vouchers/route.ts
 import { NextResponse } from 'next/server';
 import { sdk, authenticate } from '../sdk-config';
 import { DashboardService } from '../dashboardservice';
