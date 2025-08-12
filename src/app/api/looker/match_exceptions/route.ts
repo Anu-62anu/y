@@ -1,212 +1,212 @@
-// // vouchers/route.ts
-// import { NextResponse } from 'next/server';
-// import { sdk, authenticate } from '../sdk-config';
-// import { DashboardService } from '../dashboardservice';
-// import {
-//   buildNameToDimensionMap,
-//   createDimensionToNameMap,
-//   getDefaultFilterValues,
-//   processCleanedFilters,
-//   buildFinalFilters,
-//   buildFilterParamsMap,
-//   buildEmbedUrl
-// } from '../filter-utils';
-// import { processDateFilters, extractDateFilterCounts } from '../date-utils';
-// import { processChatInput } from '../chat-handler';
-// import {
-//   handleDashboardOperations,
-//   validateMeasure,
-//   getDashboardFilters,
-//   getUniqueDimensions,
-//   getFilterDimensions,
-//   getDashboardListForUI
-// } from '../dashboard-manager';
-// import {
-//   parseCommonRequestParams,
-//   parseVouchersSpecificParams,
-//   logRequestInfo
-// } from '../request-parser';
-// import {
-//   buildSuccessResponse,
-//   buildErrorResponse,
-//   buildVouchersResponse
-// } from '../response-builder';
+// vouchers/route.ts
+import { NextResponse } from 'next/server';
+import { sdk, authenticate } from '../sdk-config';
+import { DashboardService } from '../dashboardservice';
+import {
+  buildNameToDimensionMap,
+  createDimensionToNameMap,
+  getDefaultFilterValues,
+  processCleanedFilters,
+  buildFinalFilters,
+  buildFilterParamsMap,
+  buildEmbedUrl
+} from '../filter-utils';
+import { processDateFilters, extractDateFilterCounts } from '../date-utils';
+import { processChatInput } from '../chat-handler';
+import {
+  handleDashboardOperations,
+  validateMeasure,
+  getDashboardFilters,
+  getUniqueDimensions,
+  getFilterDimensions,
+  getDashboardListForUI
+} from '../dashboard-manager';
+import {
+  parseCommonRequestParams,
+  parseVouchersSpecificParams,
+  logRequestInfo
+} from '../request-parser';
+import {
+  buildSuccessResponse,
+  buildErrorResponse,
+  buildVouchersResponse
+} from '../response-builder';
 
-// function getDashboardConfig() {
-//   const configString = process.env.MATCH_EXCEPTIONS_CONFIG;
-//   if (!configString) {
-//     throw new Error('VOUCHERS_CONFIG not found in environment variables');
-//   }
-//   return JSON.parse(configString);
-// }
+function getDashboardConfig() {
+  const configString = process.env.MATCH_EXCEPTIONS_CONFIG;
+  if (!configString) {
+    throw new Error('VOUCHERS_CONFIG not found in environment variables');
+  }
+  return JSON.parse(configString);
+}
 
-// export async function POST(request: Request) {
-//   try {
-//     await authenticate();
+export async function POST(request: Request) {
+  try {
+    await authenticate();
     
-//     const { searchParams } = new URL(request.url);
-//     logRequestInfo(searchParams, request.url);
+    const { searchParams } = new URL(request.url);
+    logRequestInfo(searchParams, request.url);
 
     
 
-//     const config = getDashboardConfig();
-//     const dashboardService = new DashboardService(sdk, config);
+    const config = getDashboardConfig();
+    const dashboardService = new DashboardService(sdk, config);
     
-//     //const dashboard_check = await sdk.ok(sdk.dashboard("ZzTOqHg25BcG9jQwMbOqjC"));
-//     //const originalDashboardId =  dashboard_check.id!;
-//     //console.log('original dashboard is ',originalDashboardId);
+    //const dashboard_check = await sdk.ok(sdk.dashboard("ZzTOqHg25BcG9jQwMbOqjC"));
+    //const originalDashboardId =  dashboard_check.id!;
+    //console.log('original dashboard is ',originalDashboardId);
     
-//     // Get configuration from service
-//     const originalDashboardId = config.originalDashboardId;
-//     const targetFolderId = config.targetFolderId;
-//     const defaultMeasure = config.defaultMeasure;
-//     const allowedMeasures = config.allowedMeasures;
-//     // Parse request parameters
-//     const commonParams = parseCommonRequestParams(
-//       searchParams,
-//       originalDashboardId,
-//       defaultMeasure,
-//       []
-//     );
+    // Get configuration from service
+    const originalDashboardId = config.originalDashboardId;
+    const targetFolderId = config.targetFolderId;
+    const defaultMeasure = config.defaultMeasure;
+    const allowedMeasures = config.allowedMeasures;
+    // Parse request parameters
+    const commonParams = parseCommonRequestParams(
+      searchParams,
+      originalDashboardId,
+      defaultMeasure,
+      []
+    );
     
-//     const voucherParams = parseVouchersSpecificParams(searchParams);
+    const voucherParams = parseVouchersSpecificParams(searchParams);
 
-//     // Validate measure
-//     validateMeasure(commonParams.selectedMeasure, allowedMeasures);
+    // Validate measure
+    validateMeasure(commonParams.selectedMeasure, allowedMeasures);
 
-//     // Initialize services
+    // Initialize services
     
-//     const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
+    const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
 
-//     // Get default configuration
-//     const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
-//       originalDashboardId
-//     );
+    // Get default configuration
+    const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
+      originalDashboardId
+    );
     
-//     const selectedColumns = commonParams.selectedColumns.length > 0 
-//       ? commonParams.selectedColumns 
-//       : default_columns;
+    const selectedColumns = commonParams.selectedColumns.length > 0 
+      ? commonParams.selectedColumns 
+      : default_columns;
 
-//     // Get original dashboard filters for mapping
-//     const orig_defaultFilters = await getDashboardFilters(sdk, originalDashboardId);
-//     const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
-//     const dimensionToNameMap = createDimensionToNameMap(nameToDimensionMap);
+    // Get original dashboard filters for mapping
+    const orig_defaultFilters = await getDashboardFilters(sdk, originalDashboardId);
+    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
+    const dimensionToNameMap = createDimensionToNameMap(nameToDimensionMap);
 
-//     // Process chat input if present
-//     const { parsedParams, updatedFilters } = await processChatInput(
-//       voucherParams.chatStatus,
-//       voucherParams.chatInput,
-//       nameToDimensionMap,
-//       commonParams.filtersFromRequest
-//     );
+    // Process chat input if present
+    const { parsedParams, updatedFilters } = await processChatInput(
+      voucherParams.chatStatus,
+      voucherParams.chatInput,
+      nameToDimensionMap,
+      commonParams.filtersFromRequest
+    );
 
-//     // Handle dashboard operations (update, save, switch)
-//     let currentDashboardId = await handleDashboardOperations(
-//       dashboardService,
-//       commonParams.currentDashboardId,
-//       originalDashboardId,
-//       selectedColumns,
-//       commonParams.selectedFilterDimensions,
-//       updatedFilters,
-//       dimensionToNameMap,
-//       purchaseOrderFolderId,
-//       {
-//         dashboardUpdateStatus: commonParams.dashboardUpdateStatus,
-//         dashboardSavedStatus: commonParams.dashboardSavedStatus,
-//         switchDashboardStatus: commonParams.switchDashboardStatus,
-//         selectedDashboardId: commonParams.selectedDashboardId,
-//         customName: commonParams.customName
-//       }
-//     );
+    // Handle dashboard operations (update, save, switch)
+    let currentDashboardId = await handleDashboardOperations(
+      dashboardService,
+      commonParams.currentDashboardId,
+      originalDashboardId,
+      selectedColumns,
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
+      dimensionToNameMap,
+      purchaseOrderFolderId,
+      {
+        dashboardUpdateStatus: commonParams.dashboardUpdateStatus,
+        dashboardSavedStatus: commonParams.dashboardSavedStatus,
+        switchDashboardStatus: commonParams.switchDashboardStatus,
+        selectedDashboardId: commonParams.selectedDashboardId,
+        customName: commonParams.customName
+      }
+    );
 
-//     // Get current dashboard filters
-//     const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
-//     const uniqueDimensions = getUniqueDimensions(defaultFilters);
-//     const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
+    // Get current dashboard filters
+    const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
+    const uniqueDimensions = getUniqueDimensions(defaultFilters);
+    const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
 
-//     // Get filter values and date range counts
-//     const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, commonParams.selectedMeasure);
-//     const dateRangeCountsMap = await dashboardService.getDateRangeCounts(filterDimensions, commonParams.selectedMeasure);
+    // Get filter values and date range counts
+    const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, commonParams.selectedMeasure);
+    const dateRangeCountsMap = await dashboardService.getDateRangeCounts(filterDimensions, commonParams.selectedMeasure);
 
-//     // Build filters with values
-//     const filtersWithValues = defaultFilters.map((filter: any) => {
-//       const valueMatch = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
-//       const countMatch = dateRangeCountsMap.find((d) => d.dimension === filter.dimension);
-//       return {
-//         ...filter,
-//         values: valueMatch?.values || [],
-//         ...(countMatch?.counts && { counts: countMatch.counts }),
-//       };
-//     });
+    // Build filters with values
+    const filtersWithValues = defaultFilters.map((filter: any) => {
+      const valueMatch = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
+      const countMatch = dateRangeCountsMap.find((d) => d.dimension === filter.dimension);
+      return {
+        ...filter,
+        values: valueMatch?.values || [],
+        ...(countMatch?.counts && { counts: countMatch.counts }),
+      };
+    });
 
-//     // Process filters
-//     const defaultFilterValues = getDefaultFilterValues(defaultFilters);
+    // Process filters
+    const defaultFilterValues = getDefaultFilterValues(defaultFilters);
     
-//     // Process date filters first
-//     const processedDateFilters = processDateFilters(
-//       commonParams.selectedFilterDimensions,
-//       updatedFilters,
-//       filterNameMap
-//     );
+    // Process date filters first
+    const processedDateFilters = processDateFilters(
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
+      filterNameMap
+    );
 
-//     // Process all other filters
-//     const cleanedFilters = processCleanedFilters(
-//       commonParams.selectedFilterDimensions,
-//       updatedFilters,
-//       filterNameMap,
-//       nameToDimensionMap
-//     );
+    // Process all other filters
+    const cleanedFilters = processCleanedFilters(
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
+      filterNameMap,
+      nameToDimensionMap
+    );
 
-//     // Merge date filters with other filters
-//     const allCleanedFilters = { ...cleanedFilters, ...processedDateFilters };
+    // Merge date filters with other filters
+    const allCleanedFilters = { ...cleanedFilters, ...processedDateFilters };
 
-//     // Build final filters
-//     const finalFilters = buildFinalFilters(
-//       defaultFilterValues,
-//       allCleanedFilters,
-//       parsedParams
-//     );
+    // Build final filters
+    const finalFilters = buildFinalFilters(
+      defaultFilterValues,
+      allCleanedFilters,
+      parsedParams
+    );
 
-//     console.log('Final filters:', finalFilters);
+    console.log('Final filters:', finalFilters);
 
-//     // Build filter params map for embed URL
-//     const filterParamsMap = buildFilterParamsMap(
-//       finalFilters,
-//       dimensionToNameMap,
-//       voucherParams.chatStatus
-//     );
+    // Build filter params map for embed URL
+    const filterParamsMap = buildFilterParamsMap(
+      finalFilters,
+      dimensionToNameMap,
+      voucherParams.chatStatus
+    );
 
-//     console.log('Filter params map:', filterParamsMap);
+    console.log('Filter params map:', filterParamsMap);
 
-//     // Build embed URL
-//     const embedUrl = buildEmbedUrl(
-//       process.env.LOOKER_EMBED_BASE_URL!,
-//       currentDashboardId,
-//       filterParamsMap
-//     );
+    // Build embed URL
+    const embedUrl = buildEmbedUrl(
+      process.env.LOOKER_EMBED_BASE_URL!,
+      currentDashboardId,
+      filterParamsMap
+    );
 
-//     console.log('Embed URL:', embedUrl);
+    console.log('Embed URL:', embedUrl);
 
-//     // Get dashboard list for UI
-//     const dashboardListForUI = await getDashboardListForUI(sdk, purchaseOrderFolderId);
+    // Get dashboard list for UI
+    const dashboardListForUI = await getDashboardListForUI(sdk, purchaseOrderFolderId);
 
-//     // Extract date filter counts for UI
-//     const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
+    // Extract date filter counts for UI
+    const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
 
-//     // Build response data
-//     const responseData = buildVouchersResponse(
-//       embedUrl,
-//       filtersWithValues,
-//       currentDashboardId,
-//       dashboardListForUI,
-//       default_columns,
-//       dateFilterCounts,
-//       nameToDimensionMap
-//     );
+    // Build response data
+    const responseData = buildVouchersResponse(
+      embedUrl,
+      filtersWithValues,
+      currentDashboardId,
+      dashboardListForUI,
+      default_columns,
+      dateFilterCounts,
+      nameToDimensionMap
+    );
 
-//     return buildSuccessResponse(responseData);
+    return buildSuccessResponse(responseData);
 
-//   } catch (error: any) {
-//     return buildErrorResponse(error);
-//   }
-// }
+  } catch (error: any) {
+    return buildErrorResponse(error);
+  }
+}
