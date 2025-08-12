@@ -1,682 +1,660 @@
 "use client";
-import { useState, useEffect } from "react";
+import { getEmbedSDK } from "@looker/embed-sdk";
+import { useEffect, useState, useRef } from "react";
+import "../styling.css";
 
-export default function ItemDashboard() {
-  const [lookerEmbedUrl, setLookerEmbedUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+// Component imports
+import Header from '../Header';
+import SaveAsModal from '../SaveAsModal';
+import LeftPanel from '../leftpanel';
+import RightPanel from '../RightPanel';
+import ViewModePanel from '../ViewModePanel';
+import { ChatMessage } from "../ChatPanel";
+
+const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
+const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
+console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
+
+const getVoucherMeasureOptions = () => {
+  try {
+    const envOptions = process.env.NEXT_PUBLIC_ITEM_OPTIONS;
+    if (envOptions) {
+      return JSON.parse(envOptions);
+    }
+  } catch (error) {
+    console.error('Error parsing VOUCHER_MEASURE_OPTIONS from environment:', error);
+  }
+};
+
+const VOUCHER_MEASURE_OPTIONS = getVoucherMeasureOptions();
+
+export default function PurchaseOrderDashboard() {
+  // Dashboard state
+  const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [rightPanelLoading, setRightPanelLoading] = useState<boolean>(false);
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
-  const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
-  const [dashboardNameInput, setDashboardNameInput] = useState("");
+  const [currentDashboardId, setSelectedId] = useState<string | null>(null);
+  const [selectedDashboardId, setSelectedDashboardId] = useState<string | null>(null);
   const [dashboardOptions, setDashboardOptions] = useState<{ id: string; title: string }[]>([]);
-  const [selectedDashboardToSwitch, setSelectedDashboardToSwitch] = useState<string | null>(null);
-  const [currentLookId, setCurrentLookId] = useState<string | null>();
+  const [editMode, setEditMode] = useState<boolean>(false);
+  const [dashboardConnection, setDashboardConnection] = useState<any>(null);
+  const dashboardRef = useRef<HTMLDivElement>(null);
 
-  // Column Selection
-  const [isColumnSelectionExpanded, setIsColumnSelectionExpanded] = useState(false);
-  const [isFilterColumnSelectionExpanded, setIsFilterColumnSelectionExpanded] = useState(false);
-  const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
+  // Filter state
+  const [filters, setFilters] = useState<{ [key: string]: string }>({});
+  const [searchInputs, setSearchInputs] = useState<{ [key: string]: string }>({});
+  const [defaultFilters, setDefaultFilters] = useState<any[]>([]);
+  const [selectedFilterValues, setSelectedFilterValues] = useState<{ [key: string]: string[] }>({});
   const [selectedFilterColumns, setSelectedFilterColumns] = useState<string[]>([]);
+  const [filterColumnOrder, setFilterColumnOrder] = useState<string[]>([]);
+  const [dateRangeStatus, setDateRangeStatus] = useState<{ [col: string]: boolean }>({});
+  const [chartViewStatus, setChartViewStatus] = useState<{ [col: string]: boolean }>({});
+  const [sliderValues, setSliderValues] = useState<{ [filterName: string]: number }>({});
+  const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
+
+  // Column and measure state
+  const [selectedMeasure, setSelectedMeasure] = useState<string>(VOUCHER_MEASURE_OPTIONS.defaultMeasure);
+  const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
+  const [columnOrder, setColumnOrder] = useState<string[]>([]);
+
+  // Chat state
+  const [showChat, setShowChat] = useState<boolean>(false);
+  const [chatInput, setChatInput] = useState<string>("");
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [chatMode, setChatMode] = useState<"fresh" | "cumulative">("fresh");
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Modal state
+  const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
+  const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
+
+  // Initialize columnOrder when defaultColumns changes
+  useEffect(() => {
+    if (defaultColumns.length > 0 && columnOrder.length === 0) {
+      const uniqueColumns = [...new Set(defaultColumns)];
+      setColumnOrder(uniqueColumns);
+    }
+  }, [defaultColumns]);
+
+  // Initialize filterColumnOrder when defaultColumns changes
+  useEffect(() => {
+    if (defaultColumns && defaultColumns.length > 0) {
+      setFilterColumnOrder(defaultColumns);
+    }
+  }, [defaultColumns]);
+
+  // Initialize and preserve dateRangeStatus from defaultFilters
+  useEffect(() => {
+    if (defaultFilters.length > 0) {
+      const dateCols = defaultFilters
+        .filter((f: any) => f.title.toLowerCase().includes("date"))
+        .map((f: any) => f.dimension);
+      const initialStatus = dateCols.reduce((acc, col) => {
+        acc[col] = dateRangeStatus[col] || false;
+        return acc;
+      }, {} as { [col: string]: boolean });
+      setDateRangeStatus(initialStatus);
+    }
+  }, [defaultFilters]);
+
+  // Initial fetch of the dashboard URL and default filters
+  useEffect(() => {
+    fetchDashboard();
+  }, []);
+
+  // Trigger fetch when selectedDashboardId changes
+  useEffect(() => {
+    if (selectedDashboardId) {
+      setLoadingMessage("Dashboard is changing");
+      fetchDashboard(false, false, true, false);
+    }
+  }, [selectedDashboardId]);
 
   // Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
-    switchLook: boolean = false,
-    saveWorkStatus: boolean = false
+    switchDashboard: boolean = false,
+    saveWorkStatus: boolean = false,
+    chatStatus: boolean = false,
+    chatInput: string = ""
   ) => {
     try {
-      setLoading(true);
+      if (saveWorkStatus || (isUpdate && !isSave) || chatStatus) {
+        setRightPanelLoading(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
+
       const queryString = new URLSearchParams({
-        ...(currentLookId ? { look_id: currentLookId } : {}),
-        // measure: selectedMeasure,
+        measure: selectedMeasure,
+        ...(currentDashboardId ? { dashboard_id: currentDashboardId } : {}),
         ...Object.entries(filters).reduce((acc, [key, value]) => {
           if (value.trim()) acc[key] = value;
           return acc;
-        }, {} as Record<string, string>)
+        }, {} as Record<string, string>),
       });
 
-      selectedColumns.forEach(col => queryString.append("columns", col));
-      selectedFilterColumns.forEach(dim => queryString.append("filterDimensions", dim));
+      columnOrder
+        .filter((col) => selectedColumns.includes(col))
+        .forEach((col) => {
+          queryString.append("columns", col);
+        });
+      selectedFilterColumns.forEach((dim) => {
+        queryString.append("filterDimensions", dim);
+      });
 
-      if (isUpdate) {
+      if (isUpdate && !isSave) {
         queryString.set("dashboard_update", "true");
       }
-
       if (isSave) {
-        if (!dashboardNameInput.trim()) {
-          alert("Please enter a valid Look name.");
-          return;
-        }
-        queryString.set("dashboard_saved", "true");
-        queryString.set("name", dashboardNameInput);
+        queryString.set("dashboard_save", "true");
+        queryString.set("dashboard_title", newDashboardTitle);
       }
-
-      if (switchLook ) {
-        if (!selectedDashboardToSwitch) {
-          alert("Please select a Look to switch to.");
-          return;
-        }
+      if (switchDashboard) {
         queryString.set("switch_dashboard", "true");
-        queryString.set("selected_dashboard_id", selectedDashboardToSwitch);
+        queryString.set("selected_dashboard_id", selectedDashboardId!);
       }
-
       if (saveWorkStatus) {
         queryString.set("save_work_status", "true");
       }
+      if (chatStatus) {
+        queryString.set("chat_status", "true");
+        queryString.set("chat_input", chatInput);
+      }
 
-      const response = await fetch(`/api/looker/?${queryString.toString()}`, {
+      
+
+      const response = await fetch(`${apiBasePath}${VOUCHER_MEASURE_OPTIONS.endpoint}?${queryString.toString()}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-
       const data = await response.json();
 
-      if (!response.ok) throw new Error(data.error || "Failed to load Look");
+      if (response.ok) {
+        if (chatStatus && data.parsedParams) {
+          const parsed = data.parsedParams;
+          if (parsed.columns) setSelectedColumns(parsed.columns);
+          if (parsed.filters) {
+            setFilters(parsed.filters);
+            const initialFilterValues = Object.entries(parsed.filters).reduce((acc: any, [key, value]) => {
+              acc[key] = [value as string];
+              return acc;
+            }, {});
+            setSelectedFilterValues(initialFilterValues);
+            setSearchInputs((prev: any) =>
+              Object.keys(prev).reduce((acc: any, key) => {
+                acc[key] = "";
+                return acc;
+              }, {})
+            );
+          }
+          if (parsed.filterColumns) setSelectedFilterColumns(parsed.filterColumns);
+          if (parsed.measure) setSelectedMeasure(parsed.measure);
+        }
 
-      // setLookerEmbedUrl(data.embedUrl);
-      setLookerEmbedUrl(`${data.embedUrl}?t=${Date.now()}`);
-
-      setDefaultFilters(data.filters || []);
-
-      if (data.lookId) setCurrentLookId(data.lookId);
-
-      if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
-        setDefaultColumns(data.default_columns);
-        setSelectedColumns(data.default_columns);
-      }
-
-      if (switchLook) {
-        setSelectedDashboardToSwitch(null);
-      }
-
-      if (!currentLookId || isUpdate || isSave || switchLook) {
-        let initialFilters = {};
-        
-        if (Array.isArray(data.filters)) {
-          initialFilters = data.filters.reduce((acc: any, f: any) => {
+        setLookerDashboardUrl(data.embedUrl);
+        setDefaultFilters(data.filters || []);
+        if (data.dashboardId) {
+          setSelectedId(data.dashboardId);
+        }
+        if (data.default_columns?.length > 0 && defaultColumns.length === 0) {
+          setDefaultColumns(data.default_columns);
+          setSelectedColumns(data.default_columns);
+        }
+        if (switchDashboard) {
+          setSelectedDashboardId(null);
+          const initialFilters = data.filters.reduce((acc: any, f: any) => {
             acc[f.name] = "";
             return acc;
           }, {});
-        } else {
-          console.warn("No filters found in response");
-          initialFilters = {};
+          setFilters(initialFilters);
+          const initialSearchInputs = data.filters.reduce((acc: any, f: any) => {
+            acc[f.name] = "";
+            return acc;
+          }, {});
+          setSearchInputs(initialSearchInputs);
+          setSelectedFilterValues({});
         }
-      
-        setFilters(initialFilters);
+        if (data.dashboardList && Array.isArray(data.dashboardList)) {
+          setDashboardOptions(data.dashboardList);
+        }
+        if (data.filters.length > 0 && selectedFilterColumns.length === 0) {
+          const initialSelected = data.filters.map((f: any) => f.dimension);
+          setSelectedFilterColumns(initialSelected);
+        }
+        if (data.filterNameMap) {
+          setFilterNameMap(data.filterNameMap);
+        }
+        const dateCols = data.filters
+          .filter((f: any) => f.title.toLowerCase().includes("date"))
+          .map((f: any) => f.dimension) as string[];
+        const newDateRangeStatus = dateCols.reduce((acc, col) => {
+          acc[col] = false;
+          return acc;
+        }, {} as Record<string, boolean>);
+        setDateRangeStatus(newDateRangeStatus);
+      } else {
+        throw new Error(data.error || "Failed to load dashboard.");
       }
-
-      setSelectedFilterValues({});
-
-      if (data.dashboardList && Array.isArray(data.dashboardList)) {
-        setDashboardOptions(data.dashboardList);
-      }
-
-      if (isSave) setDashboardNameInput("");
-
-      if (Array.isArray(data.filters) && data.filters.length > 0 && selectedFilterColumns.length === 0) {
-        const initialSelected = data.filters.map((f: any) => f.dimension).filter(Boolean);
-        setSelectedFilterColumns(initialSelected);
-      }
-
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
+      setRightPanelLoading(false);
+      setLoadingMessage(null);
+      if (isSave) {
+        setShowSaveAsModal(false);
+        setNewDashboardTitle("");
+      }
     }
   };
 
-  // Initial Load
-  useEffect(() => {
-    fetchDashboard();
-  }, []);
+  // Apply filters function
+  const applyFilters = async () => {
+  try {
+    setRightPanelLoading(true);
+    setLoadingMessage("Applying filters...");
+    
+    if (!dashboardConnection) {
+      console.error("Dashboard connection not established yet!");
+      setError("Dashboard is not ready.");
+      return;
+    }
 
-  // Handle filter input changes
-  const handleFilterInputChange = (filterName: string, value: string) => {
-    setFilters(prev => {
-      const updated = { ...prev, [filterName]: value };
-      const values = value.split(",").map(v => v.trim()).filter((v) => v !== "");
-      setSelectedFilterValues(prevVals => ({
-        ...prevVals,
-        [filterName]: values,
-      }));
-      return updated;
+    // Build filter update using actual filter names (not titles)
+    const finalFilters: Record<string, string> = {};
+    
+    // Use defaultFilters to get the correct filter names that Looker expects
+    defaultFilters
+      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+      .forEach((filter) => {
+        const values = selectedFilterValues[filter.name] || [];
+        const filterValue = values.length > 0 ? values.join(", ") : "";
+        
+        // Use the actual filter name that Looker expects
+        finalFilters[filter.name] = filterValue;
+        
+        console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
+      });
+
+    console.log("Final filters being applied to dashboard:", finalFilters);
+    
+    // Update the dashboard filters
+    await dashboardConnection.updateFilters(finalFilters);
+    await dashboardConnection.run(); // force re-run with new filters
+    
+    console.log("Filters applied successfully to dashboard!");
+    
+    // Update local state to match what was applied
+    setFilters(finalFilters);
+    
+  } catch (err) {
+    console.error("Error applying filters:", err);
+    setError("Failed to apply filters.");
+  } finally {
+    setRightPanelLoading(false);
+    setLoadingMessage(null);
+  }
+};
+
+  // Sync filters from dashboard
+  const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
+    const updatedFilters: Record<string, string> = {};
+    const updatedSelectedFilterValues: Record<string, string[]> = {};
+    Object.entries(dashboardFilters).forEach(([filterName, value]) => {
+      updatedFilters[filterName] = value;
+      updatedSelectedFilterValues[filterName] = value
+        ? value.split(",").map((v: string) => v.trim())
+        : [];
+    });
+
+    setFilters(updatedFilters);
+    setSelectedFilterValues(updatedSelectedFilterValues);
+    console.log("Synced filters from dashboard:", updatedFilters);
+  };
+
+  // Handle chat submission
+  const handleChatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+
+    let updatedChatHistory = [...chatHistory];
+    if (editIndex !== null) {
+      updatedChatHistory[editIndex] = { role: "user", content: chatInput, editable: true, index: editIndex };
+      setEditIndex(null);
+    } else if (chatHistory.length > 0 && chatHistory[chatHistory.length - 1].content === chatInput) {
+      updatedChatHistory[chatHistory.length - 1] = { role: "user", content: chatInput, editable: true, index: chatHistory.length - 1 };
+    } else {
+      updatedChatHistory.push({ role: "user", content: chatInput, editable: true, index: chatHistory.length });
+    }
+    setChatHistory(updatedChatHistory);
+    setLoadingMessage("Processing...");
+
+    try {
+      let finalInput = "";
+
+      if (IS_EMBED) {
+        finalInput =
+          chatMode === "cumulative"
+            ? updatedChatHistory
+                .filter((msg) => msg.role === "user")
+                .map((msg) => msg.content)
+                .join(" ")
+            : chatInput;
+      } else {
+        if (chatMode === "cumulative") {
+          const userQueries = updatedChatHistory.filter((msg) => msg.role === "user");
+          const latestQueries = new Map<number, string>();
+          userQueries.forEach((msg) => {
+            latestQueries.set(msg.index!, msg.content);
+          });
+          finalInput = Array.from(latestQueries.values()).join(" ");
+        } else {
+          finalInput = chatInput;
+        }
+      }
+
+      setChatInput("");
+      await fetchDashboard(false, false, false, false, true, finalInput);
+    } catch (err) {
+      console.error("Error:", err);
+      setChatHistory((prev) => [
+        ...prev,
+        { role: "assistant", content: "Sorry, something went wrong." },
+      ]);
+    } finally {
+      setLoadingMessage(null);
+      if (chatInputRef.current) chatInputRef.current.focus();
+    }
+  };
+
+  // Handle editing previous chat input
+  const handleEditChat = (index: number) => {
+    const editedMessage = chatHistory[index].content;
+    setChatInput(editedMessage);
+    setEditIndex(index);
+    setTimeout(() => {
+      if (chatInputRef.current) {
+        chatInputRef.current.focus();
+        chatInputRef.current.setSelectionRange(editedMessage.length, editedMessage.length);
+      }
+    }, 0);
+
+    setChatHistory((prev) => {
+      const newHistory = [...prev];
+      newHistory[index] = { role: "user", content: editedMessage, editable: true, index: index };
+      return newHistory;
     });
   };
 
-  // Toggle filter column
-  const toggleFilterColumn = (column: string, isChecked: boolean) => {
-    if (isChecked) {
-      setSelectedFilterColumns([...selectedFilterColumns, column]);
-    } else {
-      setSelectedFilterColumns(selectedFilterColumns.filter(c => c !== column));
+  // Handle deleting a chat message
+  const handleDeleteChat = (index: number) => {
+    setChatHistory((prev) => {
+      const newHistory = prev.filter((_, i) => i !== index);
+      return newHistory.map((msg, i) => ({ ...msg, index: i }));
+    });
+  };
+
+  // Handle clearing chat history
+  const handleEraseAll = () => {
+    setChatHistory([]);
+    setChatInput("");
+    setEditIndex(null);
+  };
+
+  // Toggle between Edit and View modes
+  const toggleEditMode = async () => {
+    setLoadingMessage("Mode is changing");
+    setEditMode(!editMode);
+    setLoadingMessage(null);
+  };
+
+  // Toggle between Filter view and Chat
+  const toggleView = (view: "filters" | "chat") => {
+    setShowChat(view === "chat");
+    if (view === "chat" && chatInputRef.current) chatInputRef.current.focus();
+  };
+
+  // Handle save functionality
+  const handleSave = () => {
+    setLoading(true);
+    setLoadingMessage("Applying changes...");
+    fetchDashboard(true, false, false, false);
+  };
+
+  // Handle save as functionality
+  const handleSaveAs = () => {
+    if (newDashboardTitle.trim()) {
+      setLoading(true);
+      setLoadingMessage("Saving new dashboard...");
+      fetchDashboard(false, true, false, false);
     }
   };
 
+  // Handle save as modal cancel
+  const handleSaveAsCancel = () => {
+    setShowSaveAsModal(false);
+    setNewDashboardTitle("");
+  };
+
+  // Initialize Embed SDK
+  useEffect(() => {
+    if (editMode || !lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
+
+    const url = new URL(lookerDashboardUrl);
+    const hostUrl = `${url.protocol}//${url.hostname}`;
+    console.log("Host URL:", hostUrl);
+
+    const setupConnection = (connection: any) => {
+      const runButton = document.querySelector('#run');
+      if (runButton) {
+        runButton.addEventListener('click', () => {
+          connection.asDashboardConnection().run();
+        });
+      }
+    };
+
+    const initEmbedDashboard = async () => {
+      try {
+        const embedSDK = getEmbedSDK();
+        try {
+          embedSDK.init(hostUrl);
+        } catch (err) {
+          console.error("Error initializing Embed SDK:", err);
+        }
+
+        const appliedFilters: Record<string, string> = {};
+        Object.entries(filters).forEach(([key, value]) => {
+          if (value.trim()) appliedFilters[key] = value;
+        });
+
+        const connection = await embedSDK
+          .createDashboardWithId(currentDashboardId)
+          .appendTo('#dashboard')
+          .withParams({
+            _theme: JSON.stringify({}),
+            ...appliedFilters,
+          })
+          .withDynamicIFrameHeight()
+          .on("dashboard:run:start", () => {
+          console.log("Dashboard run started");
+          setRightPanelLoading(true);
+        })
+        .on("dashboard:run:complete", () => {
+          console.log("Dashboard run completed");
+          setRightPanelLoading(false);
+        })
+          .on("dashboard:filters:changed", (filters) => {
+            syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
+          })
+          .on("page:properties:changed", ({ height }) => {
+            const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+            if (height && height > 100 && iframe) {
+              iframe.style.height = `${height}px`;
+            }
+          })
+          .on("dashboard:render:fail", (error: Error) => {
+            console.error("Dashboard render failed:", error);
+            setError("Failed to render dashboard.");
+          })
+          .build()
+          .connect();
+
+        setDashboardConnection(connection);
+
+        if (connection.getPageType() === 'dashboards') {
+          await connection.asDashboardConnection().run();
+        }
+
+        setTimeout(() => {
+          const iframe = dashboardRef.current?.querySelector("iframe") as HTMLIFrameElement | null;
+          if (iframe) {
+            iframe.style.setProperty("width", "100%", "important");
+            iframe.style.setProperty("min-height", "800px", "important");
+            iframe.style.setProperty("height", "800px", "important");
+            iframe.style.setProperty("display", "block", "important");
+            iframe.style.setProperty("overflow", "hidden", "important");
+            iframe.style.setProperty("border", "none", "important");
+          }
+        }, 1500);
+
+        setupConnection(connection);
+      } catch (err) {
+        console.error("Error connecting to dashboard:", err);
+        setError("Failed to connect to dashboard.");
+      }
+    };
+
+    if (dashboardRef.current) dashboardRef.current.innerHTML = "";
+
+    initEmbedDashboard();
+
+    return () => {
+      if (dashboardConnection && dashboardConnection._connection) {
+        console.log("Disconnecting previous dashboard connection.");
+        dashboardConnection._connection.disconnect();
+      }
+      setDashboardConnection(null);
+    };
+  }, [lookerDashboardUrl, currentDashboardId, editMode]);
+
   return (
-    <div className="min-h-screen bg-gray-100 p-6">
+    <div className="min-h-screen">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-blue-700">Item Dashboard</h1>
-      </div>
+      <Header
+        IS_EMBED={IS_EMBED}
+        editMode={editMode}
+        toggleEditMode={toggleEditMode}
+        dashboardOptions={dashboardOptions}
+        currentDashboardId={currentDashboardId}
+        selectedDashboardId={selectedDashboardId}
+        setSelectedDashboardId={setSelectedDashboardId}
+        setShowSaveAsModal={setShowSaveAsModal}
+        onSave={handleSave}
+      />
 
-      {/* Layout */}
-      <div className="flex gap-4 h-[calc(100vh - 80px)] overflow-hidden">
-        {/* Left Panel */}
-        <div className="w-[350px] bg-white shadow-md rounded-lg border border-gray-200 p-4 flex-shrink-0 overflow-y-auto">
-          <h2 className="text-lg font-semibold mb-4">Controls</h2>
+      {/* Save As Modal */}
+      <SaveAsModal
+        show={showSaveAsModal}
+        newDashboardTitle={newDashboardTitle}
+        setNewDashboardTitle={setNewDashboardTitle}
+        onCancel={handleSaveAsCancel}
+        onSave={handleSaveAs}
+      />
 
-          {/* Summary Section */}
-          <div className="mb-4">
-            <h2 className="text-lg font-bold mb-2">Summary</h2>
-            <p className="text-sm">
-              Filter columns:{" "}
-              {selectedFilterColumns.length > 0 ? selectedFilterColumns.join(", ") : "None"}
-            </p>
-            <p className="text-sm">
-              Filter values:{" "}
-              {Object.keys(selectedFilterValues).length > 0 ? (
-                Object.entries(selectedFilterValues).map(([col, vals]) => (
-                  <span key={col}>{vals.join(", ")} ({col}), </span>
-                ))
-              ) : (
-                "None"
-              )}
-            </p>
+      {/* Main Content */}
+      <div className="main-content">
+        {/* Full Screen Loading Overlay */}
+        {loading && (
+          <div className="loading-overlay">
+            <div className="loading-content">
+              <p className="loading-message">{loadingMessage || "Loading dashboard..."}</p>
+            </div>
           </div>
+        )}
 
-          {/* Select Look Dropdown */}
-          <div className="mb-4">
-            <label htmlFor="look-select" className="block mb-2 font-medium">
-              Select Look
-            </label>
-            <select
-              id="look-select"
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
-              onChange={(e) => setSelectedDashboardToSwitch(e.target.value)}
-              value={selectedDashboardToSwitch || currentLookId || ""}
-            >
-              <option value="">Choose a Look...</option>
-              {dashboardOptions.map(option => (
-                <option key={option.id} value={option.id}>
-                  {option.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="mb-4 space-y-2">
-            <button
-              onClick={() => {
-                const proceed = window.confirm("Do you want to save first?");
-                fetchDashboard(false, false, true, proceed);
+        {editMode ? (
+          // Edit Mode - Full Width Panel
+          <ViewModePanel
+            selectedMeasure={selectedMeasure}
+            setSelectedMeasure={setSelectedMeasure}
+            measureOptions={VOUCHER_MEASURE_OPTIONS.measures}
+            defaultColumns={defaultColumns}
+            selectedColumns={selectedColumns}
+            setSelectedColumns={setSelectedColumns}
+            columnOrder={columnOrder}
+            setColumnOrder={setColumnOrder}
+            selectedFilterColumns={selectedFilterColumns}
+            setSelectedFilterColumns={setSelectedFilterColumns}
+            filterColumnOrder={filterColumnOrder}
+            setFilterColumnOrder={setFilterColumnOrder}
+          />
+        ) : (
+          // View Mode - Two Panels
+          <div className="panel-container">
+            {/* Left Panel (Filters or Chat) */}
+            <LeftPanel
+              showChat={showChat}
+              toggleView={toggleView}
+              // Chat Props
+              chatInput={chatInput}
+              setChatInput={setChatInput}
+              chatHistory={chatHistory}
+              setChatHistory={setChatHistory}
+              chatMode={chatMode}
+              setChatMode={setChatMode}
+              onChatSubmit={handleChatSubmit}
+              onEditChat={handleEditChat}
+              onDeleteChat={handleDeleteChat}
+              onEraseAll={handleEraseAll}
+              chatInputRef={chatInputRef}
+              editIndex={editIndex}
+              // Filter Props
+              IS_EMBED={IS_EMBED}
+              filters={filters}
+              setFilters={setFilters}
+              defaultFilters={defaultFilters}
+              selectedFilterColumns={selectedFilterColumns}
+              searchInputs={searchInputs}
+              setSearchInputs={setSearchInputs}
+              selectedFilterValues={selectedFilterValues}
+              setSelectedFilterValues={setSelectedFilterValues}
+              applyFilters={IS_EMBED ? applyFilters : () => {
+                setRightPanelLoading(true);
+                setLoadingMessage("Applying filters");
+                fetchDashboard(false, false, false, true);
               }}
-              className="w-full bg-orange-500 text-white px-4 py-2 rounded-md hover:bg-orange-600"
-            >
-              Switch Look
-            </button>
-            <button
-              onClick={() => fetchDashboard(true, false)}
-              className="w-full bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600"
-            >
-              Update Look
-            </button>
-            <button
-              onClick={() => fetchDashboard(false, false)}
-              className="w-full bg-green-500 text-white px-4 py-2 rounded-md hover:bg-green-600"
-            >
-              Apply Filters
-            </button>
-            <button
-              onClick={() => fetchDashboard(false, true)}
-              className="w-full bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700"
-            >
-              Save as Look
-            </button>
-          </div>
+              saveDefaultFilters={() => {
+                setRightPanelLoading(true);
+                setLoadingMessage("Saving default filters");
+                fetchDashboard(true, false, false, false);
+              }}
+              dateRangeStatus={dateRangeStatus}
+              setDateRangeStatus={setDateRangeStatus}
+              chartViewStatus={chartViewStatus}
+              setChartViewStatus={setChartViewStatus}
+              sliderValues={sliderValues}
+              setSliderValues={setSliderValues}
+            />
 
-          {/* Input Field for Save As Look */}
-          <div className="mb-4">
-            <label className="block mb-2">Look Name:</label>
-            <input
-              type="text"
-              placeholder="Enter Look name"
-              value={dashboardNameInput}
-              onChange={(e) => setDashboardNameInput(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none"
+            {/* Right Panel (Dashboard) */}
+            <RightPanel
+              IS_EMBED={IS_EMBED}
+              rightPanelLoading={rightPanelLoading}
+              loadingMessage={loadingMessage}
+              error={error}
+              lookerDashboardUrl={lookerDashboardUrl}
+              dashboardRef={dashboardRef}
             />
           </div>
-
-          {/* Column Selection */}
-          <div className="mb-4">
-            <button
-              className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
-              onClick={() =>
-                setIsColumnSelectionExpanded(!isColumnSelectionExpanded)
-              }
-            >
-              {isColumnSelectionExpanded ? "Collapse Column Selection" : "Expand Column Selection"}
-            </button>
-            {isColumnSelectionExpanded && (
-              <div className="mt-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
-                {defaultColumns.map((col) => (
-                  <label key={col} className="flex items-center gap-2 my-1">
-                    <input
-                      type="checkbox"
-                      checked={selectedColumns.includes(col)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedColumns([...selectedColumns, col]);
-                        } else {
-                          setSelectedColumns(selectedColumns.filter(c => c !== col));
-                        }
-                      }}
-                    />
-                    <span>{col}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Filter Column Selection */}
-          <div className="mb-4">
-            <button
-              className="bg-purple-400 text-white px-4 py-2 rounded-md hover:bg-purple-600 w-full"
-              onClick={() =>
-                setIsFilterColumnSelectionExpanded(!isFilterColumnSelectionExpanded)
-              }
-            >
-              {isFilterColumnSelectionExpanded ? "Collapse Filter Columns" : "Select Filter Columns"}
-            </button>
-            {isFilterColumnSelectionExpanded && (
-              <div className="mt-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
-                {defaultColumns.map((col) => (
-                  <label key={col} className="flex items-center gap-2 my-1">
-                    <input
-                      type="checkbox"
-                      checked={selectedFilterColumns.includes(col)}
-                      onChange={(e) => toggleFilterColumn(col, e.target.checked)}
-                    />
-                    <span>{col}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-
-          
-         {/* Filter Inputs */}
-         <div>
-         {defaultFilters && Object.keys(defaultFilters).length > 0 ? (
-            Object.entries(defaultFilters).map(([dimension, values]) => {
-              // Only show if this is a selected filter column
-              if (!selectedFilterColumns.includes(dimension)) return null;
-
-              return (
-                <div key={dimension} className="block mb-4">
-                  <label className="block mb-2">
-                    <span>{dimension}</span>
-                    <input
-                      type="text"
-                      placeholder={`Enter ${dimension}`}
-                      value={filters[dimension] || ""}
-                      onChange={(e) =>
-                        handleFilterInputChange(dimension, e.target.value)
-                      }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-blue-500"
-                    />
-                  </label>
-                  <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
-                    {Array.isArray(values) && values.length > 0 ? (
-                      values
-                        .filter((value: string) =>
-                          value
-                            .toLowerCase()
-                            .includes(
-                              filters[dimension]?.toLowerCase() || ""
-                            )
-                        )
-                        .map((value: string, index: number) => (
-                          <div
-                            key={index}
-                            className="cursor-pointer hover:bg-gray-100 px-2 py-1 rounded"
-                            onClick={() =>
-                              handleFilterInputChange(
-                                dimension,
-                                value.split(" (")[0]
-                              )
-                            }
-                          >
-                            {value.trim()}
-                          </div>
-                        ))
-                    ) : (
-                      <p className="text-sm text-gray-500">No values available</p>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <p className="text-sm text-gray-500">No filters available</p>
-          )}
-          </div>
-        </div>
-
-        {/* Right Panel: Embedded Look */}
-        <div className="bg-white shadow-md rounded-lg border border-gray-200 p-4 flex-grow overflow-y-auto">
-          <h2 className="text-lg font-semibold mb-4">Embedded Look</h2>
-          {loading && <p>Loading Look...</p>}
-          {error && <p style={{ color: "red" }}>{error}</p>}
-          {lookerEmbedUrl && (
-            <iframe
-              src={lookerEmbedUrl}
-              width="100%"
-              height="800px"
-              frameBorder="0"
-              allowFullScreen
-            />
-          )}
-        </div>
+        )}
       </div>
     </div>
   );
 }
-
-// "use client";
-// import { useState } from "react";
-
-// type TopValue = {
-//     value: string;
-//     count: number;
-// };
-// type ColumnStatistics = {
-//     allValues: TopValue[];
-// };
-
-// export default function ItemPage() {
-//     const [loading, setLoading] = useState(false);
-//     const [error, setError] = useState<string | null>(null);
-//     const [response, setResponse] = useState<any>(null);
-//     const [iframeKey, setIframeKey] = useState<number>(0);
-//     const [lookColumns, setLookColumns] = useState<string[]>([]);
-//     const [statsColumns, setStatsColumns] = useState<string[]>([]);
-//     const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
-//     const [selectedFilterValues, setSelectedFilterValues] = useState<Record<string, string[]>>({});
-//     const [crossFilterEnabled, setCrossFilterEnabled] = useState(true);
-//     const [isLookExpanded, setIsLookExpanded] = useState(false);
-//     const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
-
-//     // State for dynamically loaded columns
-//     const [dynamicColumns, setDynamicColumns] = useState<string[]>([]);
-
-//     const toggleLookColumn = (column: string) => {
-//         if (lookColumns.includes(column)) {
-//             setLookColumns(lookColumns.filter((col) => col !== column));
-//         } else {
-//             setLookColumns([...lookColumns, column]);
-//         }
-//     };
-
-//     const toggleStatsColumn = (column: string) => {
-//         if (statsColumns.includes(column)) {
-//             setStatsColumns(statsColumns.filter((col) => col !== column));
-//         } else {
-//             setStatsColumns([...statsColumns, column]);
-//         }
-//     };
-
-//     const toggleFilterValue = (columnName: string, value: string) => {
-//         const currentValues = selectedFilterValues[columnName] || [];
-//         if (currentValues.includes(value)) {
-//             setSelectedFilterValues({
-//                 ...selectedFilterValues,
-//                 [columnName]: currentValues.filter((v) => v !== value),
-//             });
-//         } else {
-//             setSelectedFilterValues({
-//                 ...selectedFilterValues,
-//                 [columnName]: [...currentValues, value],
-//             });
-//         }
-//     };
-
-//     const fetchData = async () => {
-//         setLoading(true);
-//         setError(null);
-//         try {
-//             const filters: Record<string, string> = {
-//                 "base_explore.descr60": "-NULL",
-//                 "base_explore.fy": ">=2024",
-//             };
-//             Object.entries(selectedFilterValues).forEach(([columnName, selectedValues]) => {
-//                 if (selectedValues.length > 0) {
-//                     filters[columnName] = selectedValues.map(String).join(",");
-//                 }
-//             });
-
-//             const requestBody = {
-//                 qid: "Eaul1USSOwzTyCHi1de3dY",
-//                 title: "My New Look2",
-//                 fields: lookColumns, // This can be empty initially
-//                 statsFields: statsColumns,
-//                 filters: filters,
-//                 crossFilterEnabled: crossFilterEnabled,
-//             };
-
-//             const res = await fetch("/api/looker", {
-//                 method: "POST",
-//                 headers: { "Content-Type": "application/json" },
-//                 body: JSON.stringify(requestBody),
-//             });
-
-//             const result = await res.json();
-//             if (!res.ok) {
-//                 throw new Error(result.error || "Failed to create/update Look");
-//             }
-
-//             // Dynamically fetch columns from the backend response
-//             setDynamicColumns(result.originalFields || []);
-
-//             setResponse(result);
-//             setIframeKey((prevKey) => prevKey + 1);
-//         } catch (error) {
-//             console.error("Error Details:", error);
-//             setError(error instanceof Error ? error.message : "Unknown error");
-//         } finally {
-//             setLoading(false);
-//         }
-//     };
-
-//     return (
-//         <div className="grid grid-cols-12 gap-4 h-screen">
-//             {/* Left Side: Controls */}
-//             <div
-//                 className="col-span-3 p-4 bg-gray-200 overflow-y-auto"
-//                 style={{ maxHeight: "calc(100vh - 64px)" }}
-//             >
-//                 {/* Summary Section */}
-//                 <div className="mb-4">
-//                     <h2 className="text-lg font-bold mb-2">Summary</h2>
-//                     <p className="text-sm">
-//                         Columns selected for Look:{" "}
-//                         {lookColumns.length > 0 ? lookColumns.join(", ") : "None"}
-//                     </p>
-//                     <p className="text-sm">
-//                         Columns selected for Filters:{" "}
-//                         {statsColumns.length > 0 ? statsColumns.join(", ") : "None"}
-//                     </p>
-//                     <p className="text-sm">
-//                         Filter values selected:
-//                         {Object.keys(selectedFilterValues).length > 0 ? (
-//                             Object.entries(selectedFilterValues).map(([column, values]) => (
-//                                 <span key={column}>
-//                                     {" "}
-//                                     {values.length > 0 && `${values.join(", ")} for ${column}`}
-//                                 </span>
-//                             ))
-//                         ) : (
-//                             <span> None</span>
-//                         )}
-//                     </p>
-//                 </div>
-
-//                 {/* Controls */}
-//                 <h2 className="text-lg font-bold mb-4">Controls</h2>
-//                 {error && <p style={{ color: "red" }}>{error}</p>}
-//                 <button
-//                     className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700 mb-4"
-//                     onClick={fetchData}
-//                     disabled={loading}
-//                 >
-//                     {loading ? "Updating..." : "Create/Update Look"}
-//                 </button>
-//                 <div className="flex items-center gap-2 mb-4">
-//                     <input
-//                         type="checkbox"
-//                         checked={crossFilterEnabled}
-//                         onChange={() => setCrossFilterEnabled(!crossFilterEnabled)}
-//                     />
-//                     <label className="font-semibold">Cross Filter Enable</label>
-//                 </div>
-
-//                 {/* Column Selection for Look */}
-//                 <div className="mb-4">
-//                     <button
-//                         className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
-//                         onClick={() => setIsLookExpanded(!isLookExpanded)}
-//                     >
-//                         {isLookExpanded ? "Collapse Look Columns" : "Expand Look Columns"}
-//                     </button>
-//                     {isLookExpanded && (
-//                         <div>
-//                             <h3 className="text-lg font-semibold mt-2">Select Columns for Look:</h3>
-//                             {dynamicColumns.map((column) => (
-//                                 <label key={column} className="flex items-center gap-2">
-//                                     <input
-//                                         type="checkbox"
-//                                         checked={lookColumns.includes(column)}
-//                                         onChange={() => toggleLookColumn(column)}
-//                                     />
-//                                     {column}
-//                                 </label>
-//                             ))}
-//                         </div>
-//                     )}
-//                 </div>
-
-//                 {/* Column Selection for Filters */}
-//                 <div className="mb-4">
-//                     <button
-//                         className="bg-gray-400 text-white px-4 py-2 rounded-md hover:bg-gray-600 w-full"
-//                         onClick={() => setIsFiltersExpanded(!isFiltersExpanded)}
-//                     >
-//                         {isFiltersExpanded ? "Collapse Filter Columns" : "Expand Filter Columns"}
-//                     </button>
-//                     {isFiltersExpanded && (
-//                         <div>
-//                             <h3 className="text-lg font-semibold mt-2">Select Columns for Filters:</h3>
-//                             {dynamicColumns.map((column) => (
-//                                 <label key={column} className="flex items-center gap-2">
-//                                     <input
-//                                         type="checkbox"
-//                                         checked={statsColumns.includes(column)}
-//                                         onChange={() => toggleStatsColumn(column)}
-//                                     />
-//                                     {column}
-//                                 </label>
-//                             ))}
-//                         </div>
-//                     )}
-//                 </div>
-
-//                 {/* Display All Values for Filters Columns */}
-//                 {response?.columnStatistics && Object.keys(response.columnStatistics).length > 0 && (
-//                     <div>
-//                         <h3 className="text-lg font-semibold mt-4">All Values (Scroll to Select):</h3>
-//                         {Object.entries(response.columnStatistics).map(([column, data]) => (
-//                             <div key={column} className="mb-4">
-//                                 <p><strong>{column}:</strong></p>
-//                                 <div
-//                                     style={{
-//                                         height: "120px",
-//                                         overflowY: "auto",
-//                                         border: "1px solid #ccc",
-//                                         padding: "8px",
-//                                         borderRadius: "4px",
-//                                     }}
-//                                 >
-//                                     <input
-//                                         type="text"
-//                                         placeholder="Search..."
-//                                         value={searchQueries[column] || ""}
-//                                         onChange={(e) => {
-//                                             const newQueries = { ...searchQueries };
-//                                             newQueries[column] = e.target.value;
-//                                             setSearchQueries(newQueries);
-//                                         }}
-//                                         className="w-full p-2 mb-2 border border-gray-300 rounded"
-//                                     />
-//                                     <ul className="space-y-1">
-//                                         {(data as ColumnStatistics).allValues
-//                                             ?.filter(({ value }) =>
-//                                                 !searchQueries[column] ||
-//                                                 value.toLowerCase().includes(
-//                                                     (searchQueries[column] || "").toLowerCase()
-//                                                 )
-//                                             ).map(({ value, count }, index) => (
-//                                                 <li
-//                                                     key={index}
-//                                                     className="text-sm"
-//                                                     style={{ lineHeight: '24px' }}
-//                                                 >
-//                                                     <label className="flex items-center gap-2">
-//                                                         <input
-//                                                             type="checkbox"
-//                                                             checked={selectedFilterValues[column]?.includes(value) || false}
-//                                                             onChange={() => toggleFilterValue(column, value)}
-//                                                         />
-//                                                         <span className="truncate">{value}</span>
-//                                                         <span>({count})</span>
-//                                                     </label>
-//                                                 </li>
-//                                             ))}
-//                                     </ul>
-//                                 </div>
-//                             </div>
-//                         ))}
-//                     </div>
-//                 )}
-//             </div>
-
-//             {/* Right Side: Embedded Look */}
-//             <div className="col-span-9 p-4">
-//                 {response && (
-//                     <div>
-//                         <p>{response.message}</p>
-//                         <p>ID: {response.lookId}</p>
-//                         {/* Embed the Look in an iframe with horizontal scrolling */}
-//                         <div
-//                             className="overflow-x-auto"
-//                             style={{ maxHeight: "calc(100vh - 160px)" }}
-//                         >
-//                             <iframe
-//                                 key={iframeKey}
-//                                 src={response.embedUrl}
-//                                 width="100%"
-//                                 height="600px"
-//                                 title="Looker Table"
-//                                 className="border border-gray-300 w-full"
-//                             ></iframe>
-//                         </div>
-//                     </div>
-//                 )}
-//             </div>
-//         </div>
-//     );
-// }
