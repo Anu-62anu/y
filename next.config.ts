@@ -10,7 +10,8 @@ import type { NextConfig } from "next";
  
 const nextConfig: NextConfig = {
   experimental: {
-    serverComponentsExternalPackages: ['@looker/sdk-node', '@looker/sdk-rtl', '@looker/sdk'],
+    // serverComponentsExternalPackages: ['@looker/sdk-node', '@looker/sdk-rtl', '@looker/sdk'],
+   serverExternalPackages: ['@looker/sdk-node', '@looker/sdk-rtl', '@looker/sdk'],
   },
   webpack: (config, { isServer }) => {
     if (isServer) {
