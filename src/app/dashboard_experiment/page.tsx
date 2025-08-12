@@ -5,6 +5,7 @@ import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { getEmbedSDK } from "@looker/embed-sdk";
 import './PurchaseOrderDashboard.css';
 import '../styling.css';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, LabelList, Cell } from 'recharts';
 
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
 console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
@@ -80,6 +81,8 @@ export default function PurchaseOrderDashboard() {
   const [aiSummary, setAiSummary] = useState<string>("");
   const [aiSummaryKey, setAiSummaryKey] = useState<number>(0);
   const [showAiSummary, setShowAiSummary] = useState<boolean>(false);
+  const [selectedBarLabel, setSelectedBarLabel] = useState<string | null>(null);
+
   const [dashboardConnection, setDashboardConnection] = useState<any>(null);
   const dashboardRef = useRef<HTMLDivElement>(null);
   const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
@@ -89,7 +92,7 @@ export default function PurchaseOrderDashboard() {
   
   // Add state for date filter counts
   const [dateFilterCounts, setDateFilterCounts] = useState<{ [key: string]: { [key: string]: number } }>({});
-  
+  const [poDateViewMode, setPoDateViewMode] = useState<'text' | 'visual'>('text');
   // Define relative date options
   const relativeDateOptions = [
     'Last 1 month',
@@ -976,43 +979,113 @@ useEffect(() => {
                             </div>
                             
                             {/* Show radio buttons for PO Date (alongside slider) or normal checkboxes for other filters */}
-                            <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
-                              {filter.values.length > 0 ? (
-                                filter.values
-                                  .filter((value: string) => {
-                                    if (isDateField) return true; // Don't filter date options
-                                    return value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "");
-                                  })
-                                  .map((value: string, index: number) => {
-                                    const trimmedValue = value.trim().split(" (")[0];
-                                    const inputType = isDateField && isRelativeDateOption(trimmedValue) ? "radio" : "checkbox";
-                                    
-                                    return (
-                                      <label key={index} className="flex items-center space-x-2 mb-1">
-                                        <input
-                                          type={inputType}
-                                          name={isDateField ? `date-${filter.name}` : undefined} // Group radio buttons for date fields
-                                          checked={selectedValues.includes(trimmedValue)}
-                                          onChange={(e) => {
-                                            handleFilterValueChange(filter.name, trimmedValue, e.target.checked);
-                                            // Update slider position when radio button is clicked for PO Date
-                                            if (isPODate && isRelativeDateOption(trimmedValue)) {
-                                              const sliderIndex = relativeDateOptions.indexOf(trimmedValue);
-                                              if (sliderIndex !== -1) {
-                                                setPoDateSliderValue(sliderIndex);
-                                              }
-                                            }
-                                          }}
-                                          className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
-                                        />
-                                        <span>{value.trim()}</span>
-                                      </label>
-                                    );
-                                  })
-                              ) : (
-                                <p className="text-sm text-gray-500">No values available</p>
-                              )}
+                            {isPODate && (
+                            <div className="mb-2 text-right">
+                              <button
+                                onClick={() => setPoDateViewMode(poDateViewMode === 'text' ? 'visual' : 'text')}
+                                className="text-sm px-2 py-1 border rounded bg-white hover:bg-gray-100"
+                              >
+                                {poDateViewMode === 'text' ? 'Show Visualization' : 'Show Text Format'}
+                              </button>
                             </div>
+                          )}
+
+                             {poDateViewMode === 'visual' && isPODate ? (
+                              <BarChart                             
+                                width={450}
+                                height={300}
+                                data={Object.entries(dateFilterCounts[filter.name] || {}).map(([label, count]) => ({
+                                  label,
+                                  count
+                                }))}
+                                margin={{ top: 20, right: 30, left: 20, bottom: 60 }}
+                                onClick={(data) => {
+                                  if (data && data.activeLabel) {
+                                    const clickedLabel = data.activeLabel;
+                                    const sliderIndex = relativeDateOptions.indexOf(clickedLabel);
+                                    if (sliderIndex !== -1) {
+                                      // Update slider position
+                                      setPoDateSliderValue(sliderIndex);
+                                      setSelectedBarLabel(clickedLabel); // <-- Highlight selection
+                                      // Apply the filter
+                                      handleFilterValueChange(filter.name, clickedLabel, true);
+                                    }
+                                  }
+                                }}
+                              >
+                                <XAxis dataKey="label" angle={-25} textAnchor="end" interval={0} height={60} />
+                                <YAxis />
+                                <Tooltip />
+                                <Bar dataKey="count" style={{ cursor: 'pointer' }}>
+                                  {Object.entries(dateFilterCounts[filter.name] || {}).map(([label], index) => (
+                                    <Cell
+                                      key={`cell-${index}`}
+                                      fill={label === selectedBarLabel ? '#0f766e' : '#3b82f6'} // teal if selected, else blue
+                                    />
+                                  ))}
+                                  <LabelList
+                                    dataKey="count"
+                                    position="top"
+                                    content={({ value, x, y, width }) => {
+                                      const display = typeof value === 'number' ? value.toLocaleString() : '';
+                                      const xPos = Number(x) + Number(width) / 2;
+                                      const yPos = Number(y) - 8;
+
+                                      return (
+                                        <text
+                                          x={xPos}
+                                          y={yPos}
+                                          textAnchor="middle"
+                                          fill="#000"
+                                          fontSize={12}
+                                        >
+                                          {display}
+                                        </text>
+                                      );
+                                    }}
+                                  />
+                                </Bar>
+
+                              </BarChart>
+
+                            ) : (
+                              <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-md p-2">
+                                {filter.values.length > 0 ? (
+                                  filter.values
+                                    .filter((value: string) => {
+                                      if (isDateField) return true;
+                                      return value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "");
+                                    })
+                                    .map((value: string, index: number) => {
+                                      const trimmedValue = value.trim().split(" (")[0];
+                                      const inputType = isDateField && isRelativeDateOption(trimmedValue) ? "radio" : "checkbox";
+                                      return (
+                                        <label key={index} className="flex items-center space-x-2 mb-1">
+                                          <input
+                                            type={inputType}
+                                            name={isDateField ? `date-${filter.name}` : undefined}
+                                            checked={selectedValues.includes(trimmedValue)}
+                                            onChange={(e) => {
+                                              handleFilterValueChange(filter.name, trimmedValue, e.target.checked);
+                                              if (isPODate && isRelativeDateOption(trimmedValue)) {
+                                                const sliderIndex = relativeDateOptions.indexOf(trimmedValue);
+                                                if (sliderIndex !== -1) {
+                                                  setPoDateSliderValue(sliderIndex);
+                                                }
+                                              }
+                                            }}
+                                            className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                          />
+                                          <span>{value.trim()}</span>
+                                        </label>
+                                      );
+                                    })
+                                ) : (
+                                  <p className="text-sm text-gray-500">No values available</p>
+                                )}
+                              </div>
+                            )}
+
                           </div>
                         );
                       })}
