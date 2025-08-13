@@ -11,22 +11,15 @@ import RightPanel from '../RightPanel';
 import ViewModePanel from '../ViewModePanel';
 import { ChatMessage } from "../ChatPanel";
 
-const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
 console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
 
-const getVoucherMeasureOptions = () => {
-  try {
-    const envOptions = process.env.NEXT_PUBLIC_VOUCHER_MEASURE_OPTIONS;
-    if (envOptions) {
-      return JSON.parse(envOptions);
-    }
-  } catch (error) {
-    console.error('Error parsing VOUCHER_MEASURE_OPTIONS from environment:', error);
-  }
-};
-
-const VOUCHER_MEASURE_OPTIONS = getVoucherMeasureOptions();
+const VOUCHER_MEASURE_OPTIONS = [
+  { value: "base_explore.count", label: "Count" },
+  { value: "base_explore.total_amount", label: "Total Amount" },
+  { value: "base_explore.total_quantity", label: "Total Quantity" },
+  { value: "base_explore.total_voucher_line_amount_exclude_freight", label: "Total Voucher Line Amount Exclude Freight" },
+];
 
 export default function PurchaseOrderDashboard() {
   // Dashboard state
@@ -55,7 +48,7 @@ export default function PurchaseOrderDashboard() {
   const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
 
   // Column and measure state
-  const [selectedMeasure, setSelectedMeasure] = useState<string>(VOUCHER_MEASURE_OPTIONS.defaultMeasure);
+  const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.count");
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
@@ -121,7 +114,7 @@ export default function PurchaseOrderDashboard() {
     switchDashboard: boolean = false,
     saveWorkStatus: boolean = false,
     chatStatus: boolean = false,
-    chatInput: string = ""
+    chatInput: string = "",
   ) => {
     try {
       if (saveWorkStatus || (isUpdate && !isSave) || chatStatus) {
@@ -168,9 +161,7 @@ export default function PurchaseOrderDashboard() {
         queryString.set("chat_input", chatInput);
       }
 
-      
-
-      const response = await fetch(`${apiBasePath}${VOUCHER_MEASURE_OPTIONS.endpoint}?${queryString.toString()}`, {
+      const response = await fetch(`/api/looker/vouchers?${queryString.toString()}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
@@ -257,51 +248,50 @@ export default function PurchaseOrderDashboard() {
 
   // Apply filters function
   const applyFilters = async () => {
-  try {
-    setRightPanelLoading(true);
-    setLoadingMessage("Applying filters...");
-    
-    if (!dashboardConnection) {
-      console.error("Dashboard connection not established yet!");
-      setError("Dashboard is not ready.");
-      return;
+    try {
+      setRightPanelLoading(true);
+      setLoadingMessage("Applying filters...");
+
+      if (!dashboardConnection) {
+        console.error("Dashboard connection not established yet!");
+        setError("Dashboard is not ready.");
+        return;
+      }
+
+      // Build filter update using actual filter names (not titles)
+      const finalFilters: Record<string, string> = {};
+
+      // Use defaultFilters to get the correct filter names that Looker expects
+      defaultFilters
+        .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+        .forEach((filter) => {
+          const values = selectedFilterValues[filter.name] || [];
+          const filterValue = values.length > 0 ? values.join(", ") : "";
+
+          // Use the actual filter name that Looker expects
+          finalFilters[filter.name] = filterValue;
+
+          console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
+        });
+
+      console.log("Final filters being applied to dashboard:", finalFilters);
+
+      // Update the dashboard filters
+      await dashboardConnection.updateFilters(finalFilters);
+      await dashboardConnection.run(); // force re-run with new filters
+
+      console.log("Filters applied successfully to dashboard!");
+
+      // Update local state to match what was applied
+      setFilters(finalFilters);
+    } catch (err) {
+      console.error("Error applying filters:", err);
+      setError("Failed to apply filters.");
+    } finally {
+      setRightPanelLoading(false);
+      setLoadingMessage(null);
     }
-
-    // Build filter update using actual filter names (not titles)
-    const finalFilters: Record<string, string> = {};
-    
-    // Use defaultFilters to get the correct filter names that Looker expects
-    defaultFilters
-      .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-      .forEach((filter) => {
-        const values = selectedFilterValues[filter.name] || [];
-        const filterValue = values.length > 0 ? values.join(", ") : "";
-        
-        // Use the actual filter name that Looker expects
-        finalFilters[filter.name] = filterValue;
-        
-        console.log(`Setting filter ${filter.name} (${filter.title}) to: ${filterValue}`);
-      });
-
-    console.log("Final filters being applied to dashboard:", finalFilters);
-    
-    // Update the dashboard filters
-    await dashboardConnection.updateFilters(finalFilters);
-    await dashboardConnection.run(); // force re-run with new filters
-    
-    console.log("Filters applied successfully to dashboard!");
-    
-    // Update local state to match what was applied
-    setFilters(finalFilters);
-    
-  } catch (err) {
-    console.error("Error applying filters:", err);
-    setError("Failed to apply filters.");
-  } finally {
-    setRightPanelLoading(false);
-    setLoadingMessage(null);
-  }
-};
+  };
 
   // Sync filters from dashboard
   const syncFiltersFromDashboard = (dashboardFilters: Record<string, string>) => {
@@ -443,53 +433,27 @@ export default function PurchaseOrderDashboard() {
     setNewDashboardTitle("");
   };
 
-  // Initialize Embed SDK
+  // Initialize Embed SDK with SSO
   useEffect(() => {
     if (editMode || !lookerDashboardUrl || !currentDashboardId || !dashboardRef.current) return;
-
-    const url = new URL(lookerDashboardUrl);
-    const hostUrl = `${url.protocol}//${url.hostname}`;
-    console.log("Host URL:", hostUrl);
-
-    const setupConnection = (connection: any) => {
-      const runButton = document.querySelector('#run');
-      if (runButton) {
-        runButton.addEventListener('click', () => {
-          connection.asDashboardConnection().run();
-        });
-      }
-    };
 
     const initEmbedDashboard = async () => {
       try {
         const embedSDK = getEmbedSDK();
         try {
-          embedSDK.init(hostUrl);
+          // Initialize with the Looker host (no authentication needed for SSO URL)
+          embedSDK.init(process.env.NEXT_PUBLIC_LOOKER_EMBED_HOST!);
         } catch (err) {
           console.error("Error initializing Embed SDK:", err);
         }
 
-        const appliedFilters: Record<string, string> = {};
-        Object.entries(filters).forEach(([key, value]) => {
-          if (value.trim()) appliedFilters[key] = value;
-        });
-
         const connection = await embedSDK
-          .createDashboardWithId(currentDashboardId)
+          .createDashboardWithUrl(lookerDashboardUrl)
           .appendTo('#dashboard')
-          .withParams({
-            _theme: JSON.stringify({}),
-            ...appliedFilters,
-          })
           .withDynamicIFrameHeight()
-          .on("dashboard:run:start", () => {
-          console.log("Dashboard run started");
-          setRightPanelLoading(true);
-        })
-        .on("dashboard:run:complete", () => {
-          console.log("Dashboard run completed");
-          setRightPanelLoading(false);
-        })
+          .withDynamicIFrameHeight()
+          .on("dashboard:run:start", () => setRightPanelLoading(true))
+          .on("dashboard:run:complete", () => setRightPanelLoading(false))
           .on("dashboard:filters:changed", (filters) => {
             syncFiltersFromDashboard(filters?.dashboard?.dashboard_filters || {});
           })
@@ -523,8 +487,6 @@ export default function PurchaseOrderDashboard() {
             iframe.style.setProperty("border", "none", "important");
           }
         }, 1500);
-
-        setupConnection(connection);
       } catch (err) {
         console.error("Error connecting to dashboard:", err);
         setError("Failed to connect to dashboard.");
@@ -584,7 +546,7 @@ export default function PurchaseOrderDashboard() {
           <ViewModePanel
             selectedMeasure={selectedMeasure}
             setSelectedMeasure={setSelectedMeasure}
-            measureOptions={VOUCHER_MEASURE_OPTIONS.measures}
+            measureOptions={VOUCHER_MEASURE_OPTIONS}
             defaultColumns={defaultColumns}
             selectedColumns={selectedColumns}
             setSelectedColumns={setSelectedColumns}
