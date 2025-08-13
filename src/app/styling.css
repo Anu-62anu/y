@@ -749,3 +749,65 @@
   }
 }
 
+
+/* Add these CSS rules to ensure full-screen auth page */
+
+/* Force full screen for ALL iframes in dashboard container */
+#dashboard,
+#dashboard iframe,
+.dashboard-embed-container,
+.dashboard-embed-container iframe {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 800px !important;
+  border: none !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+
+/* Specific targeting for Looker embed iframes */
+iframe[src*="looker"],
+iframe[src*="embed"],
+div[id="dashboard"] iframe {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 800px !important;
+  border: none !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  background-color: #ffffff !important;
+}
+
+/* Ensure container is ready for full-screen content from the start */
+.right-panel #dashboard {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 800px !important;
+  position: relative !important;
+  background-color: #ffffff !important;
+}
+
+/* Override any default Looker embed styling */
+.looker-embed,
+.looker-embed iframe,
+[class*="looker"] iframe {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 800px !important;
+}
+
+/* Ensure authentication pages also get full screen treatment */
+iframe[title*="auth"],
+iframe[title*="login"],
+iframe[title*="Auth"],
+iframe[title*="Login"] {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 800px !important;
+  border: none !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+}
