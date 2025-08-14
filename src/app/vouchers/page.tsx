@@ -11,15 +11,22 @@ import RightPanel from '../RightPanel';
 import ViewModePanel from '../ViewModePanel';
 import { ChatMessage } from "../ChatPanel";
 
+const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
 console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
 
-const VOUCHER_MEASURE_OPTIONS = [
-  { value: "base_explore.count", label: "Count" },
-  { value: "base_explore.total_amount", label: "Total Amount" },
-  { value: "base_explore.total_quantity", label: "Total Quantity" },
-  { value: "base_explore.total_voucher_line_amount_exclude_freight", label: "Total Voucher Line Amount Exclude Freight" },
-];
+const getVoucherMeasureOptions = () => {
+  try {
+    const envOptions = process.env.NEXT_PUBLIC_VOUCHER_MEASURE_OPTIONS;
+    if (envOptions) {
+      return JSON.parse(envOptions);
+    }
+  } catch (error) {
+    console.error('Error parsing VOUCHER_MEASURE_OPTIONS from environment:', error);
+  }
+};
+
+const VOUCHER_MEASURE_OPTIONS = getVoucherMeasureOptions();
 
 export default function PurchaseOrderDashboard() {
   // Dashboard state
@@ -48,7 +55,7 @@ export default function PurchaseOrderDashboard() {
   const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
 
   // Column and measure state
-  const [selectedMeasure, setSelectedMeasure] = useState<string>("base_explore.count");
+  const [selectedMeasure, setSelectedMeasure] = useState<string>(VOUCHER_MEASURE_OPTIONS.defaultMeasure);
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
@@ -161,7 +168,8 @@ export default function PurchaseOrderDashboard() {
         queryString.set("chat_input", chatInput);
       }
 
-      const response = await fetch(`/api/looker/vouchers?${queryString.toString()}`, {
+      const response = await fetch(`${apiBasePath}${VOUCHER_MEASURE_OPTIONS.endpoint}?${queryString.toString()}`, {
+
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
@@ -546,7 +554,7 @@ export default function PurchaseOrderDashboard() {
           <ViewModePanel
             selectedMeasure={selectedMeasure}
             setSelectedMeasure={setSelectedMeasure}
-            measureOptions={VOUCHER_MEASURE_OPTIONS}
+            measureOptions={VOUCHER_MEASURE_OPTIONS.measures}
             defaultColumns={defaultColumns}
             selectedColumns={selectedColumns}
             setSelectedColumns={setSelectedColumns}
