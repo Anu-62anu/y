@@ -62,6 +62,7 @@ function generateSSOEmbedUrl(
 ): string {
   const host = process.env.LOOKER_EMBED_HOST;
   const secret = process.env.LOOKER_EMBED_SECRET;
+  const embedDomain = process.env.EMBED_DOMAIN!;
   if (!host || !secret) {
     throw new Error('Missing LOOKER_EMBED_HOST or LOOKER_EMBED_SECRET environment variables');
   }
@@ -93,7 +94,7 @@ function generateSSOEmbedUrl(
     permissions: encodeURIComponent(ssoParams.permissions.join(',')),
     models: encodeURIComponent(ssoParams.models.join(',')),
     access_filters: encodeURIComponent(JSON.stringify(ssoParams.access_filters)),
-    embed_domain: encodeURIComponent('http://localhost:3000'), // Add embed_domain explicitly
+    embed_domain: encodeURIComponent(embedDomain), // Add embed_domain explicitly
     allow_login_screen: 'true',
   });
 
