@@ -76,6 +76,7 @@ export default function PurchaseOrderDashboard() {
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
+  const [filterColumnOrder, setFilterColumnOrder] = useState<string[]>([]);
   const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
   const [aiSummary, setAiSummary] = useState<string>("");
@@ -109,6 +110,13 @@ export default function PurchaseOrderDashboard() {
       setColumnOrder(uniqueColumns);
     }
   }, [defaultColumns]);
+
+  useEffect(() => {
+  if (defaultColumns.length > 0 && filterColumnOrder.length === 0) {
+    const uniqueColumns = [...new Set(defaultColumns)];
+    setFilterColumnOrder(uniqueColumns);
+  }
+}, [defaultColumns]);
 
   // Fetch dashboard data from backend
   const fetchDashboard = async (
@@ -487,6 +495,15 @@ useEffect(() => {
     setColumnOrder(reorderedColumns);
   };
 
+  // Handle drag-and-drop reordering of filter columns
+  const onFilterDragEnd = (result: any) => {
+  if (!result.destination) return;
+  const reorderedColumns = Array.from(filterColumnOrder);
+  const [removed] = reorderedColumns.splice(result.source.index, 1);
+  reorderedColumns.splice(result.destination.index, 0, removed);
+  setFilterColumnOrder(reorderedColumns);
+};
+
   // Toggle between Edit and View modes
   const toggleEditMode = async () => {
     setLoadingMessage("Mode is changing");
@@ -708,8 +725,9 @@ useEffect(() => {
               </label>
             </div>
             
+            <div className="flex gap-6">
               {/* Column Selection with Drag-and-Drop */}
-              <div className="mb-4">
+              <div className="mb-4 flex-1">
                 <h2 className="text-lg font-bold mb-2">Select Columns for Dashboard</h2>
                 <DragDropContext onDragEnd={onDragEnd}>
                   <Droppable droppableId="columns">
@@ -757,26 +775,50 @@ useEffect(() => {
                   </Droppable>
                 </DragDropContext>
               </div>
-            
-            
               {/* Filter Column Selection */}
-              <div className="mb-4">
+              <div className="mb-4 flex-1">
                 <h2 className="text-lg font-bold mb-2">Select Columns for Filters</h2>
-                <div className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded">
-                  {defaultColumns.map((column) => (
-                    <label key={column} className="flex items-center space-x-2">
-                      <input
-                        type="checkbox"
-                        checked={selectedFilterColumns.includes(column)}
-                        onChange={(e) => toggleFilterColumn(column, e.target.checked)}
-                        className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
-                      />
-                      <span>{column}</span>
-                    </label>
-                  ))}
-                </div>
+                <DragDropContext onDragEnd={onFilterDragEnd}>
+                  <Droppable droppableId="filter-columns">
+                    {(provided) => (
+                      <div
+                        {...provided.droppableProps}
+                        ref={provided.innerRef}
+                        className="space-y-2 max-h-60 overflow-y-auto border border-gray-200 p-2 rounded"
+                      >
+                        {filterColumnOrder.map((column, index) => (
+                          <Draggable key={column} draggableId={`filter-${column}`} index={index}>
+                            {(provided, snapshot) => (
+                              <div
+                                ref={provided.innerRef}
+                                {...provided.draggableProps}
+                                className={`flex items-center space-x-2 p-1 rounded ${
+                                  snapshot.isDragging ? "bg-green-100" : "bg-gray-50"
+                                } hover:bg-gray-100`}
+                              >
+                                <div {...provided.dragHandleProps} className="flex items-center">
+                                  <DragHandleIcon />
+                                </div>
+                                <label className="flex items-center space-x-2 w-full">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedFilterColumns.includes(column)}
+                                    onChange={(e) => toggleFilterColumn(column, e.target.checked)}
+                                    className="w-4 h-4 border-gray-300 rounded focus:ring-blue-500"
+                                  />
+                                  <span>{column}</span>
+                                </label>
+                              </div>
+                            )}
+                          </Draggable>
+                        ))}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                </DragDropContext>
               </div>
-            
+            </div>
           </div>
         ) : (
           // View Mode - Two Panels
