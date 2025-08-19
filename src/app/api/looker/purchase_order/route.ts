@@ -46,14 +46,13 @@ export async function POST(request: Request) {
     const { searchParams } = new URL(request.url);
     logRequestInfo(searchParams, request.url);
 
-    
-
     const config = getDashboardConfig();
+    console.log('config is ', config);
     const dashboardService = new DashboardService(sdk, config);
     
-    //const dashboard_check = await sdk.ok(sdk.dashboard("ZzTOqHg25BcG9jQwMbOqjC"));
-    //const originalDashboardId =  dashboard_check.id!;
-    //console.log('original dashboard is ',originalDashboardId);
+    // const dashboard_check = await sdk.ok(sdk.dashboard("BaIKCoHyHZMPTGbvXxD7KP"));
+    // const originalDashboardId =  dashboard_check.id!;
+    // console.log('original dashboard is ',originalDashboardId);
     
     // Get configuration from service
     const originalDashboardId = config.originalDashboardId;
@@ -81,6 +80,7 @@ export async function POST(request: Request) {
     const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
       originalDashboardId
     );
+    console.log('default columns ',default_columns, ' filterNamp map is ',filterNameMap);
     
     const selectedColumns = commonParams.selectedColumns.length > 0 
       ? commonParams.selectedColumns 
