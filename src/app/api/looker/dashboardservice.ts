@@ -10,8 +10,6 @@ export interface DashboardConfig {
 }
  
 // Predefined configurations for each route
- 
- 
 function getDateRangeForQuery(relativeDate: string): string {
   const now = new Date();
   let startDate: Date;
@@ -59,43 +57,59 @@ export class DashboardService {
     return newFolder.id!;
   }
  
-  async ensureTileListeners(dashboardId: string, selectedFilterDimensions: string[], filterNameMap: Record<string, string>) {
-    const elements = await this.sdk.ok(this.sdk.dashboard_dashboard_elements(dashboardId));
-   
-    for (const element of elements) {
-      // Check if this element should be updated based on configuration
-      const shouldUpdate = this.config.tileTitles
-        ? this.config.tileTitles.includes(element.title)
-        : element.title === this.config.tileTitle;
-       
-      if (!shouldUpdate) continue;
- 
-      const filterable = element.result_maker?.filterables?.[0];
-      if (!filterable) continue;
- 
-      const currentListens = filterable.listen || [];
-      for (const dimension of selectedFilterDimensions) {
-        const alreadyListening = currentListens.some((l: any) => l.field === dimension);
-        if (alreadyListening) continue;
-       
-        const updatedListens = [
-          ...currentListens,
-          {
-            dashboard_filter_name: filterNameMap[dimension] || dimension,
-            field: dimension,
-          },
-        ];
-       
-        await this.sdk.ok(
-          this.sdk.update_dashboard_element(element.id!, {
-            result_maker: {
-              filterables: [{ ...filterable, listen: updatedListens }],
-            },
-          })
-        );
+  async ensureTileListeners(
+  dashboardId: string,
+  selectedFilterDimensions: string[],
+  filterNameMap: Record<string, string>
+) {
+  const elements = await this.sdk.ok(this.sdk.dashboard_dashboard_elements(dashboardId));
+
+  for (const element of elements) {
+    const filterable = element.result_maker?.filterables?.[0];
+    console.log('filterable is ', filterable);
+    if (!filterable) continue;
+
+    const currentListens = Array.isArray(filterable.listen) ? filterable.listen : [];
+    console.log('current listens are ', currentListens);
+
+    // build the complete, deduped listens array ONCE per element
+    const byKey = new Map<string, { dashboard_filter_name: string; field: string }>();
+    for (const l of currentListens) {
+      byKey.set(`${l.dashboard_filter_name}::${l.field}`, l);
+    }
+
+    for (const dimension of selectedFilterDimensions) {
+      const dashFilterName = filterNameMap[dimension] || dimension;
+      const key = `${dashFilterName}::${dimension}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, { dashboard_filter_name: dashFilterName, field: dimension });
       }
     }
+
+    const updatedListens = Array.from(byKey.values());
+
+    // skip API call if nothing actually changed
+    const changed =
+      updatedListens.length !== currentListens.length ||
+      updatedListens.some(
+        (u, i) =>
+          !currentListens[i] ||
+          u.dashboard_filter_name !== currentListens[i].dashboard_filter_name ||
+          u.field !== currentListens[i].field
+      );
+    if (!changed) continue;
+
+    await this.sdk.ok(
+      this.sdk.update_dashboard_element(element.id!, {
+        result_maker: {
+          ...(element.result_maker || {}),
+          filterables: [{ ...filterable, listen: updatedListens }],
+        },
+      })
+    );
   }
+}
+
  
   async updateDashboard(
     currentDashboardId: string,
@@ -111,40 +125,20 @@ export class DashboardService {
  
     const dashboard = await this.sdk.ok(this.sdk.dashboard(currentDashboardId));
     const tile = dashboard.dashboard_elements.find((e: any) => e.title === this.config.tileTitle);
+    // console.log('config is ', this.config, ' dashboard is ',dashboard);
    
-    if (!tile || !tile.id || !tile.query_id) {
-      throw new Error("Tile or query not found");
+    if (!tile || !tile.id) {
+  throw new Error("Tile not found or missing ID");
+}
+
+    // Use tile.query_id OR fall back to result_maker's query_id
+    const queryId = tile.query_id || tile.result_maker?.query_id;
+
+    if (!queryId) {
+      throw new Error("No query_id found — tile has neither query_id nor result_maker.query_id");
     }
- 
-    const originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
- 
-    // if (!tile || !tile.id) {
-    //   throw new Error("Tile not found");
-    // }
- 
-    // // Step 1: Get or Create the Original Query
-    // let originalQuery;
- 
-    // if (tile.query_id) {
-    //   originalQuery = await this.sdk.ok(this.sdk.query(tile.query_id));
-    // } else {
-    //   // Create a new default query if tile.query_id is missing
-    //   const defaultQuery = await this.sdk.ok(
-    //     this.sdk.create_query({
-    //       model: this.config.model,
-    //       view: this.config.explore,
-    //       fields: selectedColumns,
-    //       filters: {},
-    //       sorts: [],
-    //       limit: "500",
-    //     })
-    //   );
- 
-    //   // Persist this query in the tile so future calls don't recreate it
-    //   await this.sdk.ok(this.sdk.update_dashboard_element(tile.id, { query_id: defaultQuery.id }));
- 
-    //   originalQuery = defaultQuery;
-    // }
+
+    const originalQuery = await this.sdk.ok(this.sdk.query(queryId));
     const { id, client_id, slug, ...rest } = originalQuery;
  
     // Create query configuration based on dashboard type
@@ -155,7 +149,7 @@ export class DashboardService {
     };
  
     // Add vis_config for specific dashboard types
-    if (this.config.tileTitle === "Voucher" || this.config.tileTitle === "Open PO Details") {
+    if (this.config.tileTitle ) {
       queryConfig.vis_config = {
         ...(rest.vis_config || {}),
         type: 'table',
@@ -182,16 +176,7 @@ export class DashboardService {
     for (const dimension of selectedFilterDimensions) {
       const title = filterNameMap[dimension] || dimension;
       const defaultValue = title ? (filtersFromRequest[title] || "") : "";
-     
  
- 
-      // let defaultValue = "";
-      // if (dimension === "base_explore.invoice_dt_date") {
-      //   defaultValue = "7 days";
-      // } else {
-      //   defaultValue = filtersFromRequest[title] || "";
-      // }
-     
       const filterData = {
         dashboard_id: currentDashboardId,
         title,
@@ -215,7 +200,8 @@ export class DashboardService {
         await this.sdk.ok(this.sdk.create_dashboard_filter(filterData));
       }
     }
- 
+
+    console.log('currentdashboard is ',currentDashboardId, ' selected fitler dimensions are ',selectedFilterDimensions, ' filterName Map is ',filterNameMap);
     await this.ensureTileListeners(currentDashboardId, selectedFilterDimensions, filterNameMap);
   }
  
@@ -226,76 +212,19 @@ export class DashboardService {
     const dashboard = await this.sdk.ok(this.sdk.dashboard(dashboardId));
     const targetTitle = tileTitle || this.config.tileTitle;
     const tile = dashboard.dashboard_elements.find((el: any) => el.title === targetTitle);
+    // console.log('tile is ', tile);
+    // console.log('dashboard is ',dashboard);
    
-    const queryId = tile.query_id ?? tile.result_maker?.query_id;
+    const queryId = tile?.query_id ?? tile?.result_maker?.query_id;
  
     if (!queryId) {
       throw new Error(`No query_id found for tile titled "${tileTitle}"`);
     }
  
     const originalQuery = await this.sdk.ok(this.sdk.query(queryId));
- 
-//     let queryId = tile.query_id ?? tile.result_maker?.query_id;
- 
-// let originalQuery;
- 
-// if (queryId) {
-//   originalQuery = await this.sdk.ok(this.sdk.query(queryId));
-// } else {
-//   const newQuery = await this.sdk.ok(
-//     this.sdk.create_query({
-//       model: 'supply_chain',
-//       view: 'all_vouchers_v1',
-//       fields: [
-//         'base_explore.business_unit_gl',
-//         'base_explore.voucher_id',
-//         'department_info.dept_description',
-//         'base_explore.voucher_line_num',
-//         'base_explore.distrib_line_num',
-//         'base_explore.invoice_id',
-//         'base_explore.invoice_dt_date',
-//         'base_explore.entered_dt_date',
-//         'base_explore.journal_date',
-//         'base_explore.account',
-//         'base_explore.deptid',
-//         'base_explore.product',
-//         'base_explore.project_id',
-//         'vendor_info.vendor_id',
-//         'vendor_info.vendor_name',
-//         'base_explore.unit_price',
-//         'base_explore.monetary_amount',
-//         'base_explore.pymnt_dt_date',
-//         'base_explore.po_id',
-//         'base_explore.item_id',
-//         'base_explore.non_po_cntrct',
-//         'base_explore.is_matchx'
-//       ],
-//       filters: {
-//         'base_explore.po_id': '',
-//         'department_info.dept_description': ''
-//       },
-//       sorts: ['base_explore.item_id desc'],
-//       limit: '500',
-//       column_limit: '50',
-//     })
-//   );
- 
-//   originalQuery = newQuery;
-//   queryId = newQuery.id;
-// }
- 
    
-    // Add console.log for open_po case
-    if (this.config.tileTitle === "Open PO Details") {
-      console.log('original query is ', originalQuery);
-    }
- 
     const listens = tile.result_maker?.filterables?.[0]?.listen || [];
-   
-    // Add console.log for open_po case  
-    if (this.config.tileTitle === "Open PO Details") {
-      console.log('listens are ', listens);
-    }
+
  
     const filterNameMap: Record<string, string> = {};
     listens.forEach(({ field, dashboard_filter_name }: any) => {
@@ -306,9 +235,10 @@ export class DashboardService {
  
     // Handle different column extraction methods
     let defaultColumns = originalQuery.fields || [];
-    if (this.config.tileTitle === "Voucher") {
+    if (this.config.tileTitle) {
       defaultColumns = [...new Set(originalQuery.fields || [])];
     }
+    // console.log('defaultColumns are ',defaultColumns,' filternamemap is ',filterNameMap);
  
     return {
       default_columns: defaultColumns,
@@ -340,6 +270,8 @@ export class DashboardService {
             relativeDateOptions.map(async (relativeDate) => {
               try {
                 const dateRange = getDateRangeForQuery(relativeDate);
+
+                // 
                 const query = await this.sdk.ok(
                   this.sdk.create_query({
                     model: this.config.model,
@@ -359,6 +291,8 @@ export class DashboardService {
                     result_format: "json"
                   })
                 );
+                console.log('in dashboard service get filter values, base filters are ',this.config.baseFilters, ' date range ',dateRange);
+                console.log('inside dashboard service, get filter values query result ',queryResult);
  
                 const parsedResult = Array.isArray(queryResult) ? queryResult : [];
                 const count = parsedResult.length > 0 && selectedMeasure
@@ -411,7 +345,8 @@ export class DashboardService {
           // Filter out 'null (0)' for vouchers case
           const formattedValues = allValues
             .map(({ value, count }) => `${value} (${count})`)
-            .filter(val => this.config.tileTitle === "Voucher" ? val !== 'null (0)' : true)
+            // .filter(val => this.config.tileTitle === "Voucher" ? val !== 'null (0)' : true)
+            .filter(val => val !== 'null (0)')
             .slice(0, Number(this.config.limitResults) || 5); // Get top 5 non-null
            
           return { dimension, values: formattedValues };
@@ -424,65 +359,70 @@ export class DashboardService {
   }
  
   async getDateRangeCounts(dimensions: string[], selectedMeasure: string | null) {
-    // Fetch the latest date from the dataset
-    const latestDateQuery = await this.sdk.ok(
-      this.sdk.create_query({
-        model: this.config.model,
-        view: this.config.explore,
-        fields: ["base_explore.invoice_dt_date"],
-        sorts: ["base_explore.invoice_dt_date desc"],
-        limit: "1",
-      })
-    );
-    const latestDateResult = await this.sdk.ok(
-      this.sdk.run_query({ query_id: latestDateQuery.id, result_format: "json" })
-    );
-    const latestDate = latestDateResult[0]?.["base_explore.invoice_dt_date"] || new Date().toISOString().split('T')[0];
- 
-    return await Promise.all(
-      dimensions.map(async (dimension) => {
-        if (!dimension) return { dimension, counts: {} };
- 
-        const isDateField = dimension.toLowerCase().includes("date");
-        if (!isDateField) return { dimension, counts: {} };
- 
-        const counts: Record<string, number> = {};
-        const rangeOptions = [
-          "last 1 month",
-          "last 4 months",
-          "last 1 year",
-          "last 2 years",
-          "last 5 years",
-        ];
- 
-        for (const range of rangeOptions) {
-          try {
-            const query = await this.sdk.ok(
-              this.sdk.create_query({
-                model: this.config.model,
-                view: this.config.explore,
-                fields: [selectedMeasure || "count"],
-                filters: {
-                  [dimension]: range,
-                },
-                limit: "1",
-              })
-            );
-            const queryResult = await this.sdk.ok(
-              this.sdk.run_query({ query_id: query.id, result_format: "json" })
-            );
-            const count = queryResult[0]?.[selectedMeasure || "count"] || 0;
-            counts[range] = Number(count);
-          } catch (error) {
-            console.error(`Error fetching count for ${dimension} with range ${range}:`, error);
-            counts[range] = 0;
-          }
-        }
- 
-        return { dimension, counts };
-      })
-    );
+  if (!this.config.dateField) {
+    console.warn('No dateField configured; skipping date range counts.');
+    return dimensions.map(dimension => ({ dimension, counts: {} }));
   }
+
+  // Fetch the latest date from the dataset
+  const latestDateQuery = await this.sdk.ok(
+    this.sdk.create_query({
+      model: this.config.model,
+      view: this.config.explore,
+      fields: [this.config.dateField],
+      sorts: [`${this.config.dateField} desc`],
+      limit: "1",
+    })
+  );
+  const latestDateResult = await this.sdk.ok(
+    this.sdk.run_query({ query_id: latestDateQuery.id, result_format: "json" })
+  );
+  const latestDate = latestDateResult[0]?.[this.config.dateField] || new Date().toISOString().split('T')[0];
+
+  return await Promise.all(
+    dimensions.map(async (dimension) => {
+      if (!dimension) return { dimension, counts: {} };
+
+      const isDateField = dimension.toLowerCase().includes("date");
+      if (!isDateField) return { dimension, counts: {} };
+
+      const counts: Record<string, number> = {};
+      const rangeOptions = [
+        "last 1 month",
+        "last 4 months",
+        "last 1 year",
+        "last 2 years",
+        "last 5 years",
+      ];
+
+      for (const range of rangeOptions) {
+        try {
+          const query = await this.sdk.ok(
+            this.sdk.create_query({
+              model: this.config.model,
+              view: this.config.explore,
+              fields: [selectedMeasure || "count"],
+              filters: {
+                [dimension]: range,
+              },
+              limit: "1",
+            })
+          );
+          const queryResult = await this.sdk.ok(
+            this.sdk.run_query({ query_id: query.id, result_format: "json" })
+          );
+          const count = queryResult[0]?.[selectedMeasure || "count"] || 0;
+          counts[range] = Number(count);
+        } catch (error) {
+          console.error(`Error fetching count for ${dimension} with range ${range}:`, error);
+          counts[range] = 0;
+        }
+      }
+
+      return { dimension, counts };
+    })
+  );
+}
  
   async saveDashboardCopy(currentDashboardId: string, folderId: string, customName: string): Promise<string> {
     const existingDashboards = await this.sdk.ok(
