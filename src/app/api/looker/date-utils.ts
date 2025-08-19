@@ -49,6 +49,38 @@ export function convertRelativeDateToFilter(relativeDate: string): string {
   const formatDate = (date: Date) => date.toISOString().split('T')[0];
   return `${formatDate(startDate)} to ${formatDate(now)}`;
 }
+// Enhanced helper function to normalize any date filter input into a valid relative option
+export function normalizeRelativeDateInput(value: string | number): string {
+  const input = String(value).trim().toLowerCase();
+
+  const mapping: Record<string, string> = {
+    // Handle numeric index
+    '0': 'Last 1 month',
+    '1': 'Last 4 months',
+    '2': 'Last 1 year',
+    '3': 'Last 2 years',
+    '4': 'Last 5 years',
+
+    // Handle common malformed inputs
+    'last 1 month': 'Last 1 month',
+    'last 4 months': 'Last 4 months',
+    'last 1 year': 'Last 1 year',
+    'last 2 years': 'Last 2 years',
+    'last 5 years': 'Last 5 years',
+
+    '1 month': 'Last 1 month',
+    '4 months': 'Last 4 months',
+    '1 year': 'Last 1 year',
+    '2 years': 'Last 2 years',
+    '5 years': 'Last 5 years',
+
+    'month': 'Last 1 month',
+    '4 month': 'Last 4 months',
+    'year': 'Last 1 year',
+  };
+
+  return mapping[input] || 'Last 1 year'; // fallback
+}
 
 export function processDateFilters(
   selectedFilterDimensions: string[],
@@ -56,36 +88,39 @@ export function processDateFilters(
   filterNameMap: Record<string, string>
 ): Record<string, string> {
   const processedFilters: Record<string, string> = {};
+  const validOptions = [
+    'Last 1 month',
+    'Last 4 months',
+    'Last 1 year',
+    'Last 2 years',
+    'Last 5 years'
+  ];
 
   for (const dimension of selectedFilterDimensions) {
     const title = filterNameMap[dimension] || dimension;
     let value = filtersFromRequest[title] || '';
-    
-    // Check if this is a date field
-    const isDateField = dimension.toLowerCase().includes('date') ||
-                       dimension.toLowerCase().includes('time') ||
-                       dimension === 'base_explore.po_date';
-    
+
+    const isDateField = 
+      dimension.toLowerCase().includes('date') ||
+      dimension.toLowerCase().includes('time') ||
+      dimension ===   'base_explore.po_dt_date'; // use  config.dateField
+
     if (isDateField && value) {
-      // Handle slider index values (0, 1, 2, 3, 4)
-      if (/^\d+$/.test(value) && parseInt(value) >= 0 && parseInt(value) <= 4) {
-        value = getRelativeDateFromIndex(value);
+      // Normalize the value
+      const normalizedValue = normalizeRelativeDateInput(value);
+
+      // Only allow valid options
+      if (validOptions.includes(normalizedValue)) {
+        processedFilters[dimension] = normalizedValue;
+      } else {
+        console.warn(`Invalid date filter value for ${dimension}: ${value}`);
+        processedFilters[dimension] = 'Last 1 year'; // fallback
       }
-      
-      // Convert relative date to actual date range if it's not already in date format
-      if (!value.includes('to') && !value.match(/\d{4}-\d{2}-\d{2}/)) {
-        value = convertRelativeDateToFilter(value);
-      }
-    }
-    
-    if (value !== '') {
-      processedFilters[dimension] = value;
     }
   }
 
   return processedFilters;
 }
-
 export function extractDateFilterCounts(filtersWithValues: any[]): Record<string, Record<string, number>> {
   const dateFilterCounts: Record<string, Record<string, number>> = {};
   
