@@ -21,7 +21,56 @@ interface FilterSectionProps {
   sliderValues: Record<string, number>;
   setSliderValues: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   filterSummary: { title: string; value: string }[];
+  selectedMeasure: string; // Added this prop to get the selected measure
 }
+
+
+// Environment variable for total amount measure
+const SPEND_MEASURE = process.env.NEXT_PUBLIC_SPEND_MEASURE?.split(',') || [];
+
+// Rest of your code remains the same as Option 1
+
+// Helper function to format filter values based on selected measure
+const formatFilterValue = (value: string, count: number, selectedMeasure: string): string => {
+  console.log("selectedMeasure is", selectedMeasure);
+  const trimmedValue = value.split(" (")[0]; // Get the value part before the count
+ 
+  if (SPEND_MEASURE.includes(selectedMeasure)) {
+    // Format count as currency with $ and 2 decimal places
+    const formattedCount = count.toLocaleString('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+ 
+    return `${trimmedValue} (${formattedCount})`;
+  }
+ 
+  // Default formatting for other measures
+  return `${trimmedValue} (${count.toLocaleString()})`;
+};
+
+
+
+
+// Custom tooltip component for charts
+const CustomTooltip = ({ active, payload, label, selectedMeasure }: any) => {
+  if (active && payload && payload.length) {
+    const value = payload[0].value;
+    const formattedValue = selectedMeasure === SPEND_MEASURE 
+      ? `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : value.toLocaleString();
+    
+    return (
+      <div className="bg-white p-2 border border-gray-300 rounded shadow">
+        <p className="font-medium">{label}</p>
+        <p className="text-blue-600">{`Count: ${formattedValue}`}</p>
+      </div>
+    );
+  }
+  return null;
+};
 
 export default function FilterSection({
   IS_EMBED,
@@ -42,6 +91,7 @@ export default function FilterSection({
   sliderValues,
   setSliderValues,
   filterSummary,
+  selectedMeasure, // Added this parameter
 }: FilterSectionProps) {
 
   // Handle filter value change
@@ -130,7 +180,9 @@ export default function FilterSection({
   ];
 
   return (
-    <>
+  <div className="filter-container">
+    {/* Sticky Summary Bar */}
+    <div className="filter-summary-sticky">
       {filterSummary.length > 0 ? (
         <div className="summary-container">
           {filterSummary.map((item, index) => (
@@ -142,258 +194,272 @@ export default function FilterSection({
       ) : (
         <p className="text-sm text-gray-500">No filters applied.</p>
       )}
+    </div>
 
-      {/* Filter Inputs and Buttons */}
-      <div className="mt-4">
-        <div className="flex space-x-2 mb-4">
-          <button
-            onClick={applyFilters}
-            className="button button-primary button-wide"
-          >
-            Apply Filters
-          </button>
-          <button
-            onClick={saveDefaultFilters}
-            className="button button-primary button-wide"
-          >
-            Save Default
-          </button>
-        </div>
+    {/* Fixed Action Buttons */}
+    <div className="filter-actions-sticky">
+      <div className="flex space-x-2">
+        <button
+          onClick={applyFilters}
+          className="button button-primary button-wide"
+        >
+          Apply Filters
+        </button>
+        <button
+          onClick={saveDefaultFilters}
+          className="button button-primary button-wide"
+        >
+          Save Default
+        </button>
+      </div>
+    </div>
 
-        {/* Filter Inputs and Multi-select Checkboxes */}
-        {defaultFilters &&
-          defaultFilters
-            .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-            .map((filter) => {
-              const isDateField = filter.title.toLowerCase().includes("date");
-              const isRangeMode = dateRangeStatus[filter.dimension] || false;
-              const selectedValues = selectedFilterValues[filter.name] || [];
-              const filterCounts = filter.counts || {};
-              const filterValues = filter.values || [];
+    {/* Scrollable Filter Content */}
+    <div className="filter-scroll-container">
+      {defaultFilters &&
+        defaultFilters
+          .filter((filter) => selectedFilterColumns.includes(filter.dimension))
+          .map((filter) => {
+            const isDateField = filter.title.toLowerCase().includes("date");
+            const isRangeMode = dateRangeStatus[filter.dimension] || false;
+            const selectedValues = selectedFilterValues[filter.name] || [];
+            const filterCounts = filter.counts || {};
+            const filterValues = filter.values || [];
 
-              return (
-                <div key={filter.name} className="filter-section">
-                  <label className="flex items-center mb-2">
-                    <span>{filter.title}</span>
-                    {isDateField && (
-                      <>
-                        <input
-                          type="checkbox"
-                          checked={isRangeMode}
-                          onChange={() => toggleDateRangeMode(filter.dimension)}
-                          className="w-4 h-4 ml-2"
-                        />
-                        <button
-                          onClick={() =>
-                            setChartViewStatus((prev) => ({
-                              ...prev,
-                              [filter.dimension]: !prev[filter.dimension],
-                            }))
-                          }
-                          className="text-blue-500 hover-underline ml-12"
-                        >
-                          {chartViewStatus[filter.dimension] ? "Show List" : "Show Chart"}
-                        </button>
-                      </>
-                    )}
-                  </label>
-
-                  <div className="flex items-center space-x-2">
-                    {!isRangeMode && isDateField && (
+            return (
+              <div key={filter.name} className="filter-section">
+                <label className="flex items-center mb-2">
+                  <span>{filter.title}</span>
+                  {isDateField && (
+                    <>
                       <input
-                        type="text"
-                        placeholder={`Enter ${filter.title}`}
-                        value={searchInputs[filter.name] || ""}
-                        onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
-                        className="filter-input"
+                        type="checkbox"
+                        checked={isRangeMode}
+                        onChange={() => toggleDateRangeMode(filter.dimension)}
+                        className="w-4 h-4 ml-2"
                       />
-                    )}
-                    {selectedValues.length > 0 && (
                       <button
-                        onClick={() => {
-                          setSelectedFilterValues((prev) => ({
+                        onClick={() =>
+                          setChartViewStatus((prev) => ({
                             ...prev,
-                            [filter.name]: [],
-                          }));
-                          setFilters((prevFilters) => ({
-                            ...prevFilters,
-                            [filter.name]: "",
-                          }));
-                        }}
-                        className="button button-danger button-small"
+                            [filter.dimension]: !prev[filter.dimension],
+                          }))
+                        }
+                        className="text-blue-500 hover-underline ml-12"
                       >
-                        Clear
+                        {chartViewStatus[filter.dimension] ? "Show List" : "Show Chart"}
                       </button>
-                    )}
-                  </div>
-                  <div className="mt-2 text-sm text-gray-600">
-                    Selected: {filters[filter.name] || "None"}
-                  </div>
-                  <div className="filter-values">
-                    {isDateField && (
-                      <>
-                        {/* Date Text View (Unclicked) */}
-                        {!isRangeMode && !chartViewStatus[filter.dimension!] && filterValues.length > 0 && (
-                          <div>
-                            {filterValues
-                              .filter((value: string) =>
-                                value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
-                              )
-                              .map((value: string, index: number) => {
-                                const [trimmedValue] = value.split(" (");
-                                return (
-                                  <label key={index} className="filter-value-item">
-                                    <input
-                                      type="checkbox"
-                                      checked={selectedValues.includes(trimmedValue)}
-                                      onChange={(e) =>
-                                        handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
-                                      }
-                                      className="w-4 h-4"
-                                      disabled={isRangeMode}
-                                    />
-                                    <span>{value}</span>
-                                  </label>
-                                );
-                              })}
-                          </div>
-                        )}
+                    </>
+                  )}
+                </label>
 
-                        {/* Date Bar Chart (Unclicked + Chart View) */}
-                        {!isRangeMode && chartViewStatus[filter.dimension] && (
-                          <ResponsiveContainer width="90%" height={160}>
-                            <BarChart
-                              data={filterValues.map((value: string) => {
-                                const [label, countStr] = value.split(" (");
-                                const count = countStr ? parseInt(countStr.replace(")", "")) : 0;
-                                return { name: label, count };
-                              })}
-                            >
-                              <XAxis dataKey="name" angle={-30} textAnchor="end" height={60} />
-                              <YAxis />
-                              <Tooltip />
-                              <Bar dataKey="count" fill="#82ca9d">
-                                {filterValues.map((value: string, index: number) => {
-                                  const [label] = value.split(" (");
-                                  const isSelected = selectedValues.includes(label);
-                                  return (
-                                    <Cell
-                                      key={`cell-${index}`}
-                                      cursor="pointer"
-                                      fill={isSelected ? "#2b6cb0" : "#82ca9d"}
-                                      onClick={() => handleFilterValueChange(filter.name, label, !isSelected)}
-                                    />
-                                  );
-                                })}
-                              </Bar>
-                            </BarChart>
-                          </ResponsiveContainer>
-                        )}
+                <div className="flex items-center space-x-2">
+                  {!isRangeMode && isDateField && (
+                    <input
+                      type="text"
+                      placeholder={`Enter ${filter.title}`}
+                      value={searchInputs[filter.name] || ""}
+                      onChange={(e) => handleSearchInputChange(filter.name, e.target.value)}
+                      className="filter-input"
+                    />
+                  )}
+                  {selectedValues.length > 0 && (
+                    <button
+                      onClick={() => {
+                        setSelectedFilterValues((prev) => ({
+                          ...prev,
+                          [filter.name]: [],
+                        }));
+                        setFilters((prevFilters) => ({
+                          ...prevFilters,
+                          [filter.name]: "",
+                        }));
+                      }}
+                      className="button button-danger button-small"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 text-sm text-gray-600">
+                  Selected: {filters[filter.name] || "None"}
+                </div>
+                <div className="filter-values">
+                  {isDateField && (
+                    <>
+                      {/* Date Text View */}
+                      {!isRangeMode && !chartViewStatus[filter.dimension!] && filterValues.length > 0 && (
+                        <div>
+                          {filterValues
+                            .filter((value: string) =>
+                              value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
+                            )
+                            .map((value: string, index: number) => {
+                              const [trimmedValue, countStr] = value.split(" (");
+                              const count = countStr ? parseFloat(countStr.replace(")", "").replace(/,/g, "")) : 0;
 
-                        {/* Range List View */}
-                        {isRangeMode && !chartViewStatus[filter.dimension] && (
-                          <div className="slider-container">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="20"
-                              value={sliderValues[filter.name] || 0}
-                              onChange={(e) => handleSliderChange(filter.name, parseInt(e.target.value))}
-                              className="slider"
-                            />
-                            <div className="slider-labels">
-                              <span>1M</span>
-                              <span>4M</span>
-                              <span>1Y</span>
-                              <span>2Y</span>
-                              <span>5Y</span>
-                            </div>
-                            {dateRangeOptions.map((rangeOption) => {
-                              const count = filterCounts[rangeOption] || 0;
+                              const formattedValue = formatFilterValue(value, count, selectedMeasure);
+                              
                               return (
-                                <label key={rangeOption} className="filter-value-item">
+                                <label key={index} className="filter-value-item">
                                   <input
-                                    type="radio"
-                                    name={`date-range-${filter.name}`}
-                                    checked={selectedValues.includes(rangeOption)}
+                                    type="checkbox"
+                                    checked={selectedValues.includes(trimmedValue)}
                                     onChange={(e) =>
-                                      handleFilterValueChange(filter.name, rangeOption, e.target.checked)
+                                      handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
                                     }
                                     className="w-4 h-4"
+                                    disabled={isRangeMode}
                                   />
-                                  <span>
-                                    {rangeOption} ({count})
-                                  </span>
+                                  <span>{formattedValue}</span>
                                 </label>
                               );
                             })}
-                          </div>
-                        )}
+                        </div>
+                      )}
 
-                        {/* Range Bar Chart View */}
-                        {isRangeMode && chartViewStatus[filter.dimension] && (
-                          <ResponsiveContainer width="90%" height={220}>
-                            <BarChart
-                              data={dateRangeOptions.map((rangeOption) => {
-                                const count = filterCounts[rangeOption] || 0;
-                                return { name: rangeOption, count };
+                      {/* Date Chart View */}
+                      {!isRangeMode && chartViewStatus[filter.dimension] && (
+                        <ResponsiveContainer width="90%" height={160}>
+                          <BarChart
+                            data={filterValues.map((value: string) => {
+                              const [label, countStr] = value.split(" (");
+                              const count = countStr ? parseFloat(countStr.replace(")", "").replace(/,/g, "")) : 0;
+                              return { name: label, count };
+                            })}
+                          >
+                            <XAxis dataKey="name" angle={-30} textAnchor="end" height={60} />
+                            <YAxis />
+                            <Tooltip content={<CustomTooltip selectedMeasure={selectedMeasure} />} />
+                            <Bar dataKey="count" fill="#82ca9d">
+                              {filterValues.map((value: string, index: number) => {
+                                const [label] = value.split(" (");
+                                const isSelected = selectedValues.includes(label);
+                                return (
+                                  <Cell
+                                    key={`cell-${index}`}
+                                    cursor="pointer"
+                                    fill={isSelected ? "#2b6cb0" : "#82ca9d"}
+                                    onClick={() => handleFilterValueChange(filter.name, label, !isSelected)}
+                                  />
+                                );
                               })}
-                              margin={{ top: 10, right: 10, bottom: 60, left: 40 }}
-                            >
-                              <XAxis dataKey="name" angle={-30} textAnchor="end" height={60}/>
-                              <YAxis />
-                              <Tooltip />
-                              <Bar dataKey="count" fill="#82ca9d" minPointSize={7}>
-                                {dateRangeOptions.map((rangeOption, index) => {
-                                  const isSelected = selectedValues.includes(rangeOption);
-                                  return (
-                                    <Cell
-                                      key={`cell-${index}`}
-                                      cursor="pointer"
-                                      fill={isSelected ? "#2b6cb0" : "#82ca9d"}
-                                      onClick={() => handleFilterValueChange(filter.name, rangeOption, !isSelected)}
-                                    />
-                                  );
-                                })}
-                              </Bar>
-                            </BarChart>
-                          </ResponsiveContainer>
-                        )}
-                      </>
-                    )}
-                    
-                    {!isDateField && filterValues.length > 0 && (
-                      filterValues
-                        .filter((value: string) =>
-                          value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
-                        )
-                        .map((value: string, index: number) => {
-                          const [trimmedValue, countStr] = value.split(" (");
-                          const count = countStr ? parseInt(countStr.replace(")", "")) : 0;
-                          return (
-                            <label key={index} className="filter-value-item">
-                              <input
-                                type="checkbox"
-                                checked={selectedValues.includes(trimmedValue)}
-                                onChange={(e) =>
-                                  handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
-                                }
-                                className="w-4 h-4"
-                              />
-                              <span>{value}</span>
-                            </label>
-                          );
-                        })
-                    )}
-                    {(filterValues.length === 0 || (!isDateField && filterValues.length === 0)) && (
-                      <p className="text-sm text-gray-500">No values available</p>
-                    )}
-                  </div>
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
+
+                      {/* Range List View */}
+                      {isRangeMode && !chartViewStatus[filter.dimension] && (
+                        <div className="slider-container">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="20"
+                            value={sliderValues[filter.name] || 0}
+                            onChange={(e) => handleSliderChange(filter.name, parseInt(e.target.value))}
+                            className="slider"
+                          />
+                          <div className="slider-labels">
+                            <span>1M</span>
+                            <span>4M</span>
+                            <span>1Y</span>
+                            <span>2Y</span>
+                            <span>5Y</span>
+                          </div>
+                          {dateRangeOptions.map((rangeOption) => {
+                            const count = filterCounts[rangeOption] || 0;
+                            const formattedCount = SPEND_MEASURE.includes(selectedMeasure) 
+                              ? count.toLocaleString('en-US', {style: 'currency',currency: 'USD',minimumFractionDigits: 2,maximumFractionDigits: 2})
+                              : count.toLocaleString();
+                            
+                            return (
+                              <label key={rangeOption} className="filter-value-item">
+                                <input
+                                  type="radio"
+                                  name={`date-range-${filter.name}`}
+                                  checked={selectedValues.includes(rangeOption)}
+                                  onChange={(e) =>
+                                    handleFilterValueChange(filter.name, rangeOption, e.target.checked)
+                                  }
+                                  className="w-4 h-4"
+                                />
+                                <span>
+                                  {rangeOption} ({formattedCount})
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Range Chart View */}
+                      {isRangeMode && chartViewStatus[filter.dimension] && (
+                        <ResponsiveContainer width="90%" height={220}>
+                          <BarChart
+                            data={dateRangeOptions.map((rangeOption) => {
+                              const count = filterCounts[rangeOption] || 0;
+                              return { name: rangeOption, count };
+                            })}
+                            margin={{ top: 10, right: 10, bottom: 60, left: 40 }}
+                          >
+                            <XAxis dataKey="name" angle={-30} textAnchor="end" height={60} />
+                            <YAxis />
+                            <Tooltip content={<CustomTooltip selectedMeasure={selectedMeasure} />} />
+                            <Bar dataKey="count" fill="#82ca9d" minPointSize={7}>
+                              {dateRangeOptions.map((rangeOption, index) => {
+                                const isSelected = selectedValues.includes(rangeOption);
+                                return (
+                                  <Cell
+                                    key={`cell-${index}`}
+                                    cursor="pointer"
+                                    fill={isSelected ? "#2b6cb0" : "#82ca9d"}
+                                    onClick={() => handleFilterValueChange(filter.name, rangeOption, !isSelected)}
+                                  />
+                                );
+                              })}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
+                    </>
+                  )}
+
+                  {/* Non-date fields */}
+                  {!isDateField && filterValues.length > 0 && (
+                    filterValues
+                      .filter((value: string) =>
+                        value.toLowerCase().includes(searchInputs[filter.name]?.toLowerCase() || "")
+                      )
+                      .map((value: string, index: number) => {
+                        const [trimmedValue, countStr] = value.split(" (");
+                        const count = countStr ? parseFloat(countStr.replace(")", "").replace(/,/g, "")) : 0;
+                        const formattedValue = formatFilterValue(value, count, selectedMeasure);
+                        
+                        return (
+                          <label key={index} className="filter-value-item">
+                            <input
+                              type="checkbox"
+                              checked={selectedValues.includes(trimmedValue)}
+                              onChange={(e) =>
+                                handleFilterValueChange(filter.name, trimmedValue, e.target.checked)
+                              }
+                              className="w-4 h-4"
+                            />
+                            <span>{formattedValue}</span>
+                          </label>
+                        );
+                      })
+                  )}
+                  {(filterValues.length === 0 || (!isDateField && filterValues.length === 0)) && (
+                    <p className="text-sm text-gray-500">No values available</p>
+                  )}
                 </div>
-              );
-            })}
-      </div>
-    </>
-  );
+              </div>
+            );
+          })}
+    </div>
+  </div>
+);
 }
