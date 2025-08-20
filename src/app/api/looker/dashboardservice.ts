@@ -7,6 +7,7 @@ export interface DashboardConfig {
   baseFilters?: Record<string, string>; // For open_po case
   dateField?: string; // For date handling
   limitResults?: string;// Default limit for queries
+  distinctcount?: string;
 }
  
 // Predefined configurations for each route
@@ -286,7 +287,7 @@ export class DashboardService {
                   this.sdk.create_query({
                     model: this.config.model,
                     view: this.config.explore,
-                    fields: ["count_distinct(base_explore.po_id)", selectedMeasure],
+                    fields: [`count_distinct(${this.config.distinctcount})`, selectedMeasure],
                     filters: {
                       ...this.config.baseFilters,
                       [dimension]: dateRange
