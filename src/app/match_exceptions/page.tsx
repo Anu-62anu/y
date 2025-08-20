@@ -10,6 +10,7 @@ import LeftPanel from '../leftpanel';
 import RightPanel from '../RightPanel';
 import ViewModePanel from '../ViewModePanel';
 import { ChatMessage } from "../ChatPanel";
+import { useResizer } from '../Resizing';
 
 const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
@@ -29,6 +30,12 @@ const getVoucherMeasureOptions = () => {
 const MATCH_EXCEPTIONS_OPTIONS = getVoucherMeasureOptions();
 
 export default function PurchaseOrderDashboard() {
+  // Use the resizer hook
+  const { leftPanelWidth, setLeftPanelWidth, handleMouseDown } = useResizer({
+    initialWidth: 25,
+    minWidth: 20,
+    maxWidth: 30
+  });
   // Dashboard state
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -569,59 +576,72 @@ export default function PurchaseOrderDashboard() {
           // View Mode - Two Panels
           <div className="panel-container">
             {/* Left Panel (Filters or Chat) */}
-            <LeftPanel
-              showChat={showChat}
-              toggleView={toggleView}
-              // Chat Props
-              chatInput={chatInput}
-              setChatInput={setChatInput}
-              chatHistory={chatHistory}
-              setChatHistory={setChatHistory}
-              chatMode={chatMode}
-              setChatMode={setChatMode}
-              onChatSubmit={handleChatSubmit}
-              onEditChat={handleEditChat}
-              onDeleteChat={handleDeleteChat}
-              onEraseAll={handleEraseAll}
-              chatInputRef={chatInputRef}
-              editIndex={editIndex}
-              // Filter Props
-              IS_EMBED={IS_EMBED}
-              filters={filters}
-              setFilters={setFilters}
-              defaultFilters={defaultFilters}
-              selectedFilterColumns={selectedFilterColumns}
-              searchInputs={searchInputs}
-              setSearchInputs={setSearchInputs}
-              selectedFilterValues={selectedFilterValues}
-              setSelectedFilterValues={setSelectedFilterValues}
-              applyFilters={IS_EMBED ? applyFilters : () => {
-                setRightPanelLoading(true);
-                setLoadingMessage("Applying filters");
-                fetchDashboard(false, false, false, true);
-              }}
-              saveDefaultFilters={() => {
-                setRightPanelLoading(true);
-                setLoadingMessage("Saving default filters");
-                fetchDashboard(true, false, false, false);
-              }}
-              dateRangeStatus={dateRangeStatus}
-              setDateRangeStatus={setDateRangeStatus}
-              chartViewStatus={chartViewStatus}
-              setChartViewStatus={setChartViewStatus}
-              sliderValues={sliderValues}
-              setSliderValues={setSliderValues}
-            />
+            <div className="left-panel" style={{ width: `${leftPanelWidth}%` }}>
+              <LeftPanel
+                showChat={showChat}
+                toggleView={toggleView}
+                // Chat Props
+                chatInput={chatInput}
+                setChatInput={setChatInput}
+                chatHistory={chatHistory}
+                setChatHistory={setChatHistory}
+                chatMode={chatMode}
+                setChatMode={setChatMode}
+                onChatSubmit={handleChatSubmit}
+                onEditChat={handleEditChat}
+                onDeleteChat={handleDeleteChat}
+                onEraseAll={handleEraseAll}
+                chatInputRef={chatInputRef}
+                editIndex={editIndex}
+                // Filter Props
+                IS_EMBED={IS_EMBED}
+                filters={filters}
+                setFilters={setFilters}
+                defaultFilters={defaultFilters}
+                selectedFilterColumns={selectedFilterColumns}
+                searchInputs={searchInputs}
+                setSearchInputs={setSearchInputs}
+                selectedFilterValues={selectedFilterValues}
+                setSelectedFilterValues={setSelectedFilterValues}
+                applyFilters={IS_EMBED ? applyFilters : () => {
+                  setRightPanelLoading(true);
+                  setLoadingMessage("Applying filters");
+                  fetchDashboard(false, false, false, true);
+                }}
+                saveDefaultFilters={() => {
+                  setRightPanelLoading(true);
+                  setLoadingMessage("Saving default filters");
+                  fetchDashboard(true, false, false, false);
+                }}
+                dateRangeStatus={dateRangeStatus}
+                setDateRangeStatus={setDateRangeStatus}
+                chartViewStatus={chartViewStatus}
+                setChartViewStatus={setChartViewStatus}
+                sliderValues={sliderValues}
+                setSliderValues={setSliderValues}
+                selectedMeasure={selectedMeasure}
+              />
+            </div>
 
-            {/* Right Panel (Dashboard) */}
-            <RightPanel
-              IS_EMBED={IS_EMBED}
-              rightPanelLoading={rightPanelLoading}
-              loadingMessage={loadingMessage}
-              error={error}
-              lookerDashboardUrl={lookerDashboardUrl}
-              dashboardRef={dashboardRef}
-            />
+            <div
+              className="panel-divider"
+              onMouseDown={handleMouseDown}
+              title="Drag to resize panels"
+            >
+              <div className="panel-divider-handle"></div>
+            </div>
+            
+            <div className="right-panel" style={{ width: `${100 - leftPanelWidth}%` }}>
+              {/* Right Panel (Dashboard) */}
+              <RightPanel
+                IS_EMBED={IS_EMBED}
+                rightPanelLoading={rightPanelLoading}
+                loadingMessage={loadingMessage}
+                error={error}
+                lookerDashboardUrl={lookerDashboardUrl}
+                dashboardRef={dashboardRef}
+              />
+            </div>
           </div>
         )}
       </div>
