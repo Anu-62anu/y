@@ -58,7 +58,7 @@ const formatFilterValue = (value: string, count: number, selectedMeasure: string
 const CustomTooltip = ({ active, payload, label, selectedMeasure }: any) => {
   if (active && payload && payload.length) {
     const value = payload[0].value;
-    const formattedValue = selectedMeasure === SPEND_MEASURE 
+    const formattedValue = SPEND_MEASURE.includes(selectedMeasure)
       ? `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
       : value.toLocaleString();
     
