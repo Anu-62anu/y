@@ -57,7 +57,9 @@ export async function POST(request: Request) {
     
     // Get configuration from service
     const originalDashboardId = config.originalDashboardId;
-    const targetFolderId = config.targetFolderId;
+    const targetFolderId =  await dashboardService.getPersonalFolderId();
+    console.log('targetFolder id from the code is ', targetFolderId);
+    // const targetFolderId = config.targetFolderId;
     const defaultMeasure = config.defaultMeasure;
     const allowedMeasures = config.allowedMeasures;
     // Parse request parameters
