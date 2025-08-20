@@ -44,6 +44,16 @@ export class DashboardService {
   constructor(private sdk: any, config: DashboardConfig) {
   this.config = config;
 }
+
+  async getPersonalFolderId(): Promise<string> {
+    const me = await this.sdk.ok(this.sdk.me());
+    const personalId = (me as any).personal_folder_id
+      ? String((me as any).personal_folder_id)
+      : '';
+    if (personalId) return personalId;
+    if (me.home_folder_id) return String(me.home_folder_id);
+    throw new Error('Could not determine personal_folder_id or home_folder_id for the current user.');
+  }
  
   async getOrCreatePurchaseOrderFolder(parentFolderId: string): Promise<string> {
     const existingFolders = await this.sdk.ok(
