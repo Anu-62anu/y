@@ -6,6 +6,7 @@ import { getEmbedSDK } from "@looker/embed-sdk";
 import './PurchaseOrderDashboard.css';
 import '../styling.css';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, LabelList, Cell } from 'recharts';
+import { useResizer } from '../Resizing';
 
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
 console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
@@ -55,6 +56,12 @@ const formatCountForDisplay = (count: number | string) => {
 };
 
 export default function PurchaseOrderDashboard() {
+  // Use the resizer hook
+  const { leftPanelWidth, setLeftPanelWidth, handleMouseDown } = useResizer({
+    initialWidth: 25,
+    minWidth: 20,
+    maxWidth: 30
+  });
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [rightPanelLoading, setRightPanelLoading] = useState(false);
@@ -824,7 +831,7 @@ useEffect(() => {
           // View Mode - Two Panels
           <div className="panel-container">
             {/* Left Panel (Filters or AI Summary) */}
-            <div className="left-panel">
+            <div className="left-panel" style={{ width: `${leftPanelWidth}%` }}>
               {/* Toggle Buttons */}
               <div className="filter-section">
                 <div className="filter-header">
@@ -893,33 +900,34 @@ useEffect(() => {
               {!showAiSummary && (
                 <>
                   {/* Buttons - Apply Filters and Save Default */}
-                  <div className="flex space-x-2 mb-4">
-                    <button
-                      onClick={
-                          IS_EMBED
-                            ? applyFilters
-                            : () => {
-                                setRightPanelLoading(true);
-                                setLoadingMessage("Applying filters");
-                                fetchDashboard(false, false, false, true);
-                              }
-                        }
-                      className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
-                    >
-                      Apply Filters
-                    </button>
-                    <button
-                      onClick={() => {
-                        setRightPanelLoading(true);
-                        setLoadingMessage("Saving default filters");
-                        fetchDashboard(true, false, false, false);
-                      }}
-                      className="flex-1 bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none"
-                    >
-                      Save Default
-                    </button>
+                  <div className="filter-actions-sticky">
+                    <div className="flex space-x-2 mb-4">
+                      <button
+                        onClick={
+                            IS_EMBED
+                              ? applyFilters
+                              : () => {
+                                  setRightPanelLoading(true);
+                                  setLoadingMessage("Applying filters");
+                                  fetchDashboard(false, false, false, true);
+                                }
+                          }
+                        className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none"
+                      >
+                        Apply Filters
+                      </button>
+                      <button
+                        onClick={() => {
+                          setRightPanelLoading(true);
+                          setLoadingMessage("Saving default filters");
+                          fetchDashboard(true, false, false, false);
+                        }}
+                        className="flex-1 bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 focus:outline-none"
+                      >
+                        Save Default
+                      </button>
+                    </div>
                   </div>
-
                   {/* Filter Inputs and Multi-select Checkboxes with Enhanced Date Handling and Slider */}
                   {defaultFilters &&
                     defaultFilters
@@ -1134,9 +1142,17 @@ useEffect(() => {
                 </>
               )}
             </div>
+
+            <div
+              className="panel-divider"
+              onMouseDown={handleMouseDown}
+              title="Drag to resize panels"
+            >
+              <div className="panel-divider-handle"></div>
+            </div>
  
             {/* Right Panel (Dashboard) */}
-            <div className="w-[70%] overflow-y-auto relative">
+            <div className="right-panel" style={{ width: `${100 - leftPanelWidth}%`}}>
               {rightPanelLoading && (
                 <div className="absolute inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
                   <div className="bg-black p-6 rounded-lg shadow-lg">
