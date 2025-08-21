@@ -72,19 +72,15 @@ export async function POST(request: Request) {
     );
     
     const voucherParams = parseVouchersSpecificParams(searchParams);
-
     // Validate measure
     validateMeasure(commonParams.selectedMeasure, allowedMeasures);
-
     // Initialize services
-    
     const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
-
     // Get default configuration
     const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
       originalDashboardId
     );
-    console.log('default columns ',default_columns, ' filterNamp map is ',filterNameMap);
+    // console.log('default columns ',default_columns, ' filterNamp map is ',filterNameMap);
     
     const selectedColumns = commonParams.selectedColumns.length > 0 
       ? commonParams.selectedColumns 
