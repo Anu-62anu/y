@@ -50,7 +50,8 @@ export function buildVouchersResponse(
   dashboardList: Array<{ id: string; title: string }>,
   default_columns: string[],
   date_filter_counts: Record<string, Record<string, number>>,
-  nameToDimensionMap: Record<string, string>
+  nameToDimensionMap: Record<string, string>,
+  ai_summary?: string  
 ): DashboardResponseData {
   return {
     embedUrl,
@@ -59,6 +60,7 @@ export function buildVouchersResponse(
     dashboardList,
     default_columns,
     date_filter_counts,
-    nameToDimensionMap
+    nameToDimensionMap,
+    ai_summary
   };
 }
