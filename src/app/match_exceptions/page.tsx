@@ -438,9 +438,13 @@ export default function PurchaseOrderDashboard() {
   };
 
   // Toggle between Filter view and Chat
-  const toggleView = (view: "filters" | "chat") => {
+  const toggleView = (view: "filters" | "chat" | "aiSummary") => {
     setShowChat(view === "chat");
-    if (view === "chat" && chatInputRef.current) chatInputRef.current.focus();
+    setShowAiSummary(view === "aiSummary");
+    
+    if (view === "chat" && chatInputRef.current) {
+      chatInputRef.current.focus();
+    }
   };
 
   // Handle save functionality
