@@ -1,11 +1,13 @@
 "use client";
 import ChatPanel, { ChatMessage } from "./ChatPanel";
 import FilterSection from "./FilterSection";
+import AISummaryPanel from "./AISummaryPanel"; // Import your existing AISummaryPanel
 import "./styling.css";
 
 interface LeftPanelProps {
   showChat: boolean;
-  toggleView: (view: "filters" | "chat") => void;
+  showAiSummary: boolean; // Add this new prop
+  toggleView: (view: "filters" | "chat" | "aiSummary") => void; // Update to include aiSummary
 
   // Chat Props
   chatInput: string;
@@ -20,6 +22,13 @@ interface LeftPanelProps {
   onEraseAll: () => void;
   chatInputRef: React.RefObject<HTMLInputElement | null>;
   editIndex: number | null;
+
+  // AI Summary Props
+  aiSummary: string;
+  aiSummaryKey: number;
+  dashboardOptions: { id: string; title: string }[];
+  currentDashboardId: string | null;
+  dateFilterCounts: { [key: string]: { [key: string]: number } };
 
   // Filter Props
   IS_EMBED: boolean;
@@ -46,6 +55,7 @@ interface LeftPanelProps {
 
 export default function LeftPanel({
   showChat,
+  showAiSummary, // Add this
   toggleView,
 
   // Chat
@@ -61,6 +71,13 @@ export default function LeftPanel({
   onEraseAll,
   chatInputRef,
   editIndex,
+
+  // AI Summary
+  aiSummary,
+  aiSummaryKey,
+  dashboardOptions,
+  currentDashboardId,
+  dateFilterCounts,
 
   // Filters
   IS_EMBED,
@@ -92,19 +109,32 @@ export default function LeftPanel({
       value: filters[filter.name] || "None",
     }));
 
+  // Determine which view is currently active
+  const currentView = showAiSummary ? "aiSummary" : showChat ? "chat" : "filters";
+
+  // Determine the title based on current view
+  const getTitle = () => {
+    switch (currentView) {
+      case "aiSummary":
+        return "AI Summary";
+      case "chat":
+        return "Chat";
+      default:
+        return "Applied Filters Summary";
+    }
+  };
+
   return (
     <div className="left-panel">
-      {/* Toggle Buttons */}
+      {/* Three Toggle Buttons */}
       <div className="filter-section">
         <div className="filter-header">
-          <h3 className="filter-title">
-            {showChat ? "Chat" : "Applied Filters Summary"}
-          </h3>
-          <div className="flex space-x-2">
+          <h3 className="filter-title">{getTitle()}</h3>
+          <div className="flex space-x-1"> {/* Reduced spacing for three buttons */}
             <button
               onClick={() => toggleView("filters")}
               className={`button button-small ${
-                !showChat ? "button-primary" : "button-secondary"
+                currentView === "filters" ? "button-primary" : "button-secondary"
               }`}
             >
               Filters
@@ -112,15 +142,35 @@ export default function LeftPanel({
             <button
               onClick={() => toggleView("chat")}
               className={`button button-small ${
-                showChat ? "button-primary" : "button-secondary"
+                currentView === "chat" ? "button-primary" : "button-secondary"
               }`}
             >
               Chat
             </button>
+            <button
+              onClick={() => toggleView("aiSummary")}
+              className={`button button-small ${
+                currentView === "aiSummary" ? "button-primary" : "button-secondary"
+              }`}
+            >
+              AI Summary
+            </button>
           </div>
         </div>
 
-        {showChat ? (
+        {/* Conditional Rendering Based on Current View */}
+        {showAiSummary ? (
+          <AISummaryPanel
+            aiSummary={aiSummary}
+            aiSummaryKey={aiSummaryKey}
+            dashboardOptions={dashboardOptions}
+            currentDashboardId={currentDashboardId}
+            defaultFilters={defaultFilters}
+            selectedFilterColumns={selectedFilterColumns}
+            filters={filters}
+            dateFilterCounts={dateFilterCounts}
+          />
+        ) : showChat ? (
           <ChatPanel
             chatInput={chatInput}
             setChatInput={setChatInput}
