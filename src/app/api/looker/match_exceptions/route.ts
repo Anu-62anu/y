@@ -56,7 +56,8 @@ export async function POST(request: Request) {
     //console.log('original dashboard is ',originalDashboardId);
     
     // Get configuration from service
-    const originalDashboardId = config.originalDashboardId;
+    const originalDashboardId = await dashboardService.findDashboardInNestedPath(config.masterDashboardPath,config.originalDashboardName);
+    console.log('original dashboard from the code is  ',originalDashboardId);
     const targetFolderId =  await dashboardService.getPersonalFolderId();
     console.log('targetFolder id from the code is ', targetFolderId);
     // const targetFolderId = config.targetFolderId;
