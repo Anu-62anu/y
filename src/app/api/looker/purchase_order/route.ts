@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     console.log('original dashboard from the code is  ',originalDashboardId);
     const targetFolderId =  await dashboardService.getPersonalFolderId();
     console.log('targetFolder id from the code is ', targetFolderId);
-    console.log('targetFolder id from the code is ', targetFolderId);
+
     // const targetFolderId = config.targetFolderId;
     const defaultMeasure = config.defaultMeasure;
     const allowedMeasures = config.allowedMeasures;
