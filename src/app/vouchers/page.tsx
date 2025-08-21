@@ -76,6 +76,12 @@ export default function PurchaseOrderDashboard() {
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
+  // AI Summary state 
+  const [showAiSummary, setShowAiSummary] = useState<boolean>(false);
+  const [aiSummary, setAiSummary] = useState<string>("");
+  const [aiSummaryKey, setAiSummaryKey] = useState<number>(0);
+  const [dateFilterCounts, setDateFilterCounts] = useState<{ [key: string]: { [key: string]: number } }>({});
+
   // Modal state
   const [showSaveAsModal, setShowSaveAsModal] = useState<boolean>(false);
   const [newDashboardTitle, setNewDashboardTitle] = useState<string>("");
@@ -122,6 +128,7 @@ export default function PurchaseOrderDashboard() {
     }
   }, [selectedDashboardId]);
 
+  // Fetch dashboard data from backend
   // Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
@@ -183,6 +190,17 @@ export default function PurchaseOrderDashboard() {
       const data = await response.json();
 
       if (response.ok) {
+        // Handle AI Summary data - MOVED AFTER data is fetched
+        if (data.aiSummary) {
+          setAiSummary(data.aiSummary);
+        }
+        if (data.aiSummaryKey) {
+          setAiSummaryKey(data.aiSummaryKey);
+        }
+        if (data.dateFilterCounts) {
+          setDateFilterCounts(data.dateFilterCounts);
+        }
+
         if (chatStatus && data.parsedParams) {
           const parsed = data.parsedParams;
           if (parsed.columns) setSelectedColumns(parsed.columns);
@@ -206,6 +224,7 @@ export default function PurchaseOrderDashboard() {
 
         setLookerDashboardUrl(data.embedUrl);
         setDefaultFilters(data.filters || []);
+        setAiSummary(data.ai_summary || "No AI summary available.");
         if (data.dashboardId) {
           setSelectedId(data.dashboardId);
         }
@@ -421,9 +440,13 @@ export default function PurchaseOrderDashboard() {
   };
 
   // Toggle between Filter view and Chat
-  const toggleView = (view: "filters" | "chat") => {
+  const toggleView = (view: "filters" | "chat" | "aiSummary") => {
     setShowChat(view === "chat");
-    if (view === "chat" && chatInputRef.current) chatInputRef.current.focus();
+    setShowAiSummary(view === "aiSummary");
+    
+    if (view === "chat" && chatInputRef.current) {
+      chatInputRef.current.focus();
+    }
   };
 
   // Handle save functionality
@@ -579,6 +602,7 @@ export default function PurchaseOrderDashboard() {
             <div className="left-panel" style={{ width: `${leftPanelWidth}%` }}>
               <LeftPanel
                 showChat={showChat}
+                showAiSummary={showAiSummary}
                 toggleView={toggleView}
                 // Chat Props
                 chatInput={chatInput}
@@ -593,6 +617,14 @@ export default function PurchaseOrderDashboard() {
                 onEraseAll={handleEraseAll}
                 chatInputRef={chatInputRef}
                 editIndex={editIndex}
+
+                // AI Summary Props (add these)
+                aiSummary={aiSummary}
+                aiSummaryKey={aiSummaryKey}
+                dashboardOptions={dashboardOptions}
+                currentDashboardId={currentDashboardId}
+                dateFilterCounts={dateFilterCounts}
+
                 // Filter Props
                 IS_EMBED={IS_EMBED}
                 filters={filters}
