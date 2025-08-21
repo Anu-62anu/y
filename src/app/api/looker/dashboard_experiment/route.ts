@@ -1,15 +1,18 @@
+import { NextResponse } from 'next/server';
 import { sdk, authenticate } from '../sdk-config';
 import { generateDashboardSummary } from '../ai-summary';
-import { 
-  buildNameToDimensionMap, 
-  createDimensionToNameMap, 
+import { DashboardService } from '../dashboardservice';
+import {
+  buildNameToDimensionMap,
+  createDimensionToNameMap,
   getDefaultFilterValues,
   processCleanedFilters,
   buildFinalFilters,
   buildFilterParamsMap,
   buildEmbedUrl
 } from '../filter-utils';
-import { processDateFilters, extractDateFilterCounts} from '../date-utils';
+import { processDateFilters, extractDateFilterCounts } from '../date-utils';
+import { processChatInput } from '../chat-handler';
 import {
   handleDashboardOperations,
   validateMeasure,
@@ -18,17 +21,19 @@ import {
   getFilterDimensions,
   getDashboardListForUI
 } from '../dashboard-manager';
-import { parseCommonRequestParams, logRequestInfo } from '../request-parser';
+import {
+  parseCommonRequestParams,
+  parseVouchersSpecificParams,
+  logRequestInfo
+} from '../request-parser';
 import {
   buildSuccessResponse,
   buildErrorResponse,
-  buildDashboardExperimentResponse
+  buildVouchersResponse
 } from '../response-builder';
-import { DashboardService } from '../dashboardservice';
 
 function getDashboardConfig() {
   const configString = process.env.DASHBOARD_EXPERIMENT_CONFIG;
-  console.log('configString ',configString);
   if (!configString) {
     throw new Error('VOUCHERS_CONFIG not found in environment variables');
   }
@@ -37,155 +42,144 @@ function getDashboardConfig() {
 
 export async function POST(request: Request) {
   try {
-    // Authenticate SDK session
     await authenticate();
     
     const { searchParams } = new URL(request.url);
     logRequestInfo(searchParams, request.url);
 
+    
+
     const config = getDashboardConfig();
     const dashboardService = new DashboardService(sdk, config);
-
-    // const dashboard_check = await sdk.ok(sdk.dashboard("DH12Ff7RHYkX7Iu8PUhHd5"));
-    // const originalDashboardId =  dashboard_check.id!;
-    // console.log('original dashboard is ',originalDashboardId);
-         
+    
+    //const dashboard_check = await sdk.ok(sdk.dashboard("ZzTOqHg25BcG9jQwMbOqjC"));
+    //const originalDashboardId =  dashboard_check.id!;
+    //console.log('original dashboard is ',originalDashboardId);
+    
     // Get configuration from service
-    const originalDashboardId = config.originalDashboardId;
+    const originalDashboardId = await dashboardService.findDashboardInNestedPath(config.masterDashboardPath,config.originalDashboardName);
+    console.log('original dashboard from the code is  ',originalDashboardId);
     const targetFolderId =  await dashboardService.getPersonalFolderId();
     console.log('targetFolder id from the code is ', targetFolderId);
     // const targetFolderId = config.targetFolderId;
     const defaultMeasure = config.defaultMeasure;
     const allowedMeasures = config.allowedMeasures;
-
     // Parse request parameters
-    const parsedRequest = parseCommonRequestParams(
-      searchParams, 
-      originalDashboardId, 
-      defaultMeasure, 
+    const commonParams = parseCommonRequestParams(
+      searchParams,
+      originalDashboardId,
+      defaultMeasure,
       []
     );
+    
+    const voucherParams = parseVouchersSpecificParams(searchParams);
 
     // Validate measure
-    validateMeasure(parsedRequest.selectedMeasure, allowedMeasures);
-   
+    validateMeasure(commonParams.selectedMeasure, allowedMeasures);
+
+    // Initialize services
+    
     const purchaseOrderFolderId = await dashboardService.getOrCreatePurchaseOrderFolder(targetFolderId);
 
-    // Get default columns and filter mappings
-    const { default_columns: actualDefaultColumns, filterNameMap } = 
-      await dashboardService.getDefaultColumnsAndFilterNameMap(
-        originalDashboardId
-      );
-
-    const selectedColumns = parsedRequest.selectedColumns.length > 0 
-      ? parsedRequest.selectedColumns 
-      : actualDefaultColumns;
+    // Get default configuration
+    const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
+      originalDashboardId
+    );
+    
+    const selectedColumns = commonParams.selectedColumns.length > 0 
+      ? commonParams.selectedColumns 
+      : default_columns;
 
     // Get original dashboard filters for mapping
     const orig_defaultFilters = await getDashboardFilters(sdk, originalDashboardId);
-    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, actualDefaultColumns);
+    const nameToDimensionMap = buildNameToDimensionMap(orig_defaultFilters, default_columns);
     const dimensionToNameMap = createDimensionToNameMap(nameToDimensionMap);
+
+    // Process chat input if present
+    const { parsedParams, updatedFilters } = await processChatInput(
+      voucherParams.chatStatus,
+      voucherParams.chatInput,
+      nameToDimensionMap,
+      commonParams.filtersFromRequest
+    );
 
     // Handle dashboard operations (update, save, switch)
     let currentDashboardId = await handleDashboardOperations(
       dashboardService,
-      parsedRequest.currentDashboardId,
+      commonParams.currentDashboardId,
       originalDashboardId,
       selectedColumns,
-      parsedRequest.selectedFilterDimensions,
-      parsedRequest.filtersFromRequest,
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
       dimensionToNameMap,
       purchaseOrderFolderId,
       {
-        dashboardUpdateStatus: parsedRequest.dashboardUpdateStatus,
-        dashboardSavedStatus: parsedRequest.dashboardSavedStatus,
-        switchDashboardStatus: parsedRequest.switchDashboardStatus,
-        selectedDashboardId: parsedRequest.selectedDashboardId,
-        customName: parsedRequest.customName
+        dashboardUpdateStatus: commonParams.dashboardUpdateStatus,
+        dashboardSavedStatus: commonParams.dashboardSavedStatus,
+        switchDashboardStatus: commonParams.switchDashboardStatus,
+        selectedDashboardId: commonParams.selectedDashboardId,
+        customName: commonParams.customName
       }
     );
 
     // Get current dashboard filters
-    let defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
-    const allKnownDimensions = Object.keys(dimensionToNameMap);
-    console.log('defaultFilers from sdk ',defaultFilters);
-    console.log('allKnowndiemsions are ',allKnownDimensions);
-    
+    const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
     const uniqueDimensions = getUniqueDimensions(defaultFilters);
-    // Get all dimensions from defaultFilters (all dashboard filters)
-const allFilterDimensions = defaultFilters.map((f: { dimension: string }) => f.dimension);
+    const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
 
-// But only let user edit selected ones
-const editableFilterDimensions = getFilterDimensions(
-  parsedRequest.selectedFilterDimensions,
-  uniqueDimensions
-);
+    // Get filter values and date range counts
+    const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, commonParams.selectedMeasure);
+    const dateRangeCountsMap = await dashboardService.getDateRangeCounts(filterDimensions, commonParams.selectedMeasure);
 
-    // Process filters
-    let defaultFilterValues = getDefaultFilterValues(defaultFilters);
-    const baseFilters = config.baseFilters || {};
-
-    defaultFilterValues = {
-      ...defaultFilterValues,
-      ...baseFilters
-    };
-    // defaultFilterValues = getDefaultFilterValues(defaultFilters);
-    console.log('default filter values ',defaultFilterValues);
-    console.log('filters dimensions ',allFilterDimensions, );
-    
-    
-    // Get filter values
-    const dimensionValuesMap = await dashboardService.getFilterValues(
-      allFilterDimensions, 
-      parsedRequest.selectedMeasure
-    );
+    // Build filters with values
     const filtersWithValues = defaultFilters.map((filter: any) => {
-      const match = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
+      const valueMatch = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
+      const countMatch = dateRangeCountsMap.find((d) => d.dimension === filter.dimension);
       return {
         ...filter,
-        values: match?.values || [],
+        values: valueMatch?.values || [],
+        ...(countMatch?.counts && { counts: countMatch.counts }),
       };
     });
-    console.log('dimension map ', dimensionValuesMap);
-// console.log('filters with values are ',filtersWithValues);
 
-     const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
-
+    // Process filters
+    const defaultFilterValues = getDefaultFilterValues(defaultFilters);
     
-    // Process date filters with enhanced handling
+    // Process date filters first
     const processedDateFilters = processDateFilters(
-      parsedRequest.selectedFilterDimensions,
-      parsedRequest.filtersFromRequest,
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
       filterNameMap
     );
 
-    // Process all cleaned filters
+    // Process all other filters
     const cleanedFilters = processCleanedFilters(
-      parsedRequest.selectedFilterDimensions,
-      parsedRequest.filtersFromRequest,
+      commonParams.selectedFilterDimensions,
+      updatedFilters,
       filterNameMap,
       nameToDimensionMap
     );
 
-    // Merge processed date filters with cleaned filters
-    const mergedFilters = {
-      ...cleanedFilters,
-      ...processedDateFilters,
-     
-    };
-
-    // console.log('date filter counts ',dateFilterCounts, ' processedDateFilters ',processedDateFilters);
+    // Merge date filters with other filters
+    const allCleanedFilters = { ...cleanedFilters, ...processedDateFilters };
 
     // Build final filters
-    
-    const finalFilters = buildFinalFilters(defaultFilterValues, mergedFilters);
-    
-    console.log('Final filters applied:', finalFilters);
-    // Extract date filter counts for charts
-   
+    const finalFilters = buildFinalFilters(
+      defaultFilterValues,
+      allCleanedFilters,
+      parsedParams
+    );
+
+    console.log('Final filters:', finalFilters);
 
     // Build filter params map for embed URL
-    const filterParamsMap = buildFilterParamsMap(finalFilters, dimensionToNameMap);
+    const filterParamsMap = buildFilterParamsMap(
+      finalFilters,
+      dimensionToNameMap,
+      voucherParams.chatStatus
+    );
+
+    console.log('Filter params map:', filterParamsMap);
 
     // Build embed URL
     const embedUrl = buildEmbedUrl(
@@ -194,8 +188,14 @@ const editableFilterDimensions = getFilterDimensions(
       filterParamsMap
     );
 
+    console.log('Embed URL:', embedUrl);
+
     // Get dashboard list for UI
     const dashboardListForUI = await getDashboardListForUI(sdk, purchaseOrderFolderId);
+
+    // Extract date filter counts for UI
+    const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
+
     // Generate AI Summary
     const summary = await generateDashboardSummary(
       sdk, 
@@ -206,16 +206,16 @@ const editableFilterDimensions = getFilterDimensions(
       filterNameMap
     );
 
-    // Build and return response
-    const responseData = buildDashboardExperimentResponse(
+    // Build response data
+    const responseData = buildVouchersResponse(
       embedUrl,
       filtersWithValues,
       currentDashboardId,
       dashboardListForUI,
-      actualDefaultColumns,
-      summary,
+      default_columns,
       dateFilterCounts,
-      nameToDimensionMap
+      nameToDimensionMap,
+      summary,
     );
 
     return buildSuccessResponse(responseData);
