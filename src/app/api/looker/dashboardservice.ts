@@ -55,6 +55,121 @@ export class DashboardService {
     if (me.home_folder_id) return String(me.home_folder_id);
     throw new Error('Could not determine personal_folder_id or home_folder_id for the current user.');
   }
+
+   /**
+ * Finds a dashboard by traversing a nested folder path.
+ * @param path Array of folder names OR "/"-separated string (e.g., ['Shared','Supply Chain','Master'])
+ * @param dashboardTitle Title of the dashboard to find (e.g., "Item")
+ * @returns Dashboard ID (string)
+ */
+async findDashboardInNestedPath(
+  path: string[] | string,
+  dashboardTitle: string
+): Promise<string> {
+  try {
+    const parts: string[] = (Array.isArray(path) ? path : path.split('/')).map(p => p.trim().toLowerCase());
+    if (parts.length === 0) throw new Error('Path is empty');
+
+    let currentFolderId: string | null = null;
+
+    for (let i = 0; i < parts.length; i++) {
+      const folderNameNorm = parts[i];
+
+      // First level: "shared" → use user's home_folder_id
+      if (i === 0 && folderNameNorm === 'shared') {
+        const me = await this.sdk.ok(this.sdk.me());
+        if (!me.home_folder_id) {
+          throw new Error('home_folder_id not found for current user');
+        }
+        currentFolderId = String(me.home_folder_id);
+        continue;
+      }
+
+      // Search for child folder under currentFolderId
+      const parentFolderId: string = currentFolderId!;
+
+      // Use `any` for response — safe because we're calling .ok()
+      const folders: any[] = await this.sdk.ok(
+        this.sdk.search_folders({
+          parent_id: parentFolderId,
+          name: folderNameNorm, // partial match on server
+          fields: 'id,name,parent_id',
+          per_page: 200,
+        })
+      );
+
+      const matchedFolder = folders.find(
+        (f: any) => f.name?.trim().toLowerCase() === folderNameNorm
+      );
+
+      if (!matchedFolder) {
+        const siblings: any[] = await this.sdk.ok(
+          this.sdk.search_folders({
+            parent_id: parentFolderId,
+            fields: 'id,name,parent_id',
+            per_page: 200,
+          })
+        );
+        const available = siblings.map((f: any) => f.name).join(', ') || 'None';
+        throw new Error(`Folder "${parts[i]}" not found. Available: ${available}`);
+      }
+
+      currentFolderId = matchedFolder.id!;
+    }
+    if (!currentFolderId) {
+      throw new Error('Failed to resolve folder path: currentFolderId is null');
+    }
+
+    // Search for dashboards in final folder
+    const dashboards: any[] = await this.sdk.ok(
+      this.sdk.search_dashboards({
+        folder_id: currentFolderId,
+        title: dashboardTitle.trim(),
+        fields: 'id,title,folder_id,deleted',
+        per_page: 200,
+      })
+    );
+
+    // Filter to active dashboards in this folder
+    const inFolder = dashboards.filter(
+      (d: any) => String(d.folder_id) === String(currentFolderId) && !d.deleted
+    );
+
+    if (inFolder.length === 0) {
+      const allInFolder: any[] = await this.sdk.ok(
+        this.sdk.search_dashboards({
+          folder_id: currentFolderId,
+          fields: 'id,title,folder_id,deleted',
+          per_page: 200,
+        })
+      );
+      const availableTitles = allInFolder
+        .filter((d: any) => !d.deleted)
+        .map((d: any) => d.title)
+        .filter(Boolean)
+        .join(', ') || 'None';
+
+      throw new Error(
+        `Dashboard titled "${dashboardTitle}" not found in folder ID "${currentFolderId}". Available: ${availableTitles}`
+      );
+    }
+
+    // Prefer exact (case-insensitive) match
+    const exactMatch = inFolder.find(
+      (d: any) => d.title?.trim().toLowerCase() === dashboardTitle.trim().toLowerCase()
+    );
+
+    const dashboard = exactMatch || inFolder[0];
+
+    if (!dashboard.id) {
+      throw new Error('Found dashboard has no ID');
+    }
+
+    return String(dashboard.id);
+  } catch (error: any) {
+    throw new Error(`Failed to locate dashboard "${dashboardTitle}": ${error.message || error}`);
+  }
+}
  
   async getOrCreatePurchaseOrderFolder(parentFolderId: string): Promise<string> {
     const existingFolders = await this.sdk.ok(
