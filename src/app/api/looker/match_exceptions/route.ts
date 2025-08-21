@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sdk, authenticate } from '../sdk-config';
+import { generateDashboardSummary } from '../ai-summary';
 import { DashboardService } from '../dashboardservice';
 import {
   buildNameToDimensionMap,
@@ -195,6 +196,16 @@ export async function POST(request: Request) {
     // Extract date filter counts for UI
     const dateFilterCounts = extractDateFilterCounts(filtersWithValues);
 
+    // Generate AI Summary
+    const summary = await generateDashboardSummary(
+      sdk, 
+      currentDashboardId, 
+      null, 
+      'analyst', 
+      finalFilters,
+      filterNameMap
+    );
+
     // Build response data
     const responseData = buildVouchersResponse(
       embedUrl,
@@ -203,7 +214,8 @@ export async function POST(request: Request) {
       dashboardListForUI,
       default_columns,
       dateFilterCounts,
-      nameToDimensionMap
+      nameToDimensionMap,
+      summary,
     );
 
     return buildSuccessResponse(responseData);
