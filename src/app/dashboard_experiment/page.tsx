@@ -648,6 +648,7 @@ export default function PurchaseOrderDashboard() {
                 sliderValues={sliderValues}
                 setSliderValues={setSliderValues}
                 selectedMeasure={selectedMeasure}
+                filterColumnOrder={filterColumnOrder}
               />
             </div>
 
