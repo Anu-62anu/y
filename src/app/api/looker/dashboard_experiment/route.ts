@@ -123,21 +123,38 @@ export async function POST(request: Request) {
     // Get current dashboard filters
     const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
     const uniqueDimensions = getUniqueDimensions(defaultFilters);
-    const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
+    // const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
 
+    let filterDimensions: string[];
+    const rawParams = searchParams.getAll("filterDimensions");
+    if (rawParams.length > 0) {
+      filterDimensions = rawParams.filter((dim): dim is string => dim !== null && dim !== undefined);
+    } else {
+      filterDimensions = uniqueDimensions;
+    }
+    
     // Get filter values and date range counts
     const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, commonParams.selectedMeasure);
     const dateRangeCountsMap = await dashboardService.getDateRangeCounts(filterDimensions, commonParams.selectedMeasure);
 
     // Build filters with values
-    const filtersWithValues = defaultFilters.map((filter: any) => {
-      const valueMatch = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
-      const countMatch = dateRangeCountsMap.find((d) => d.dimension === filter.dimension);
-      return {
-        ...filter,
-        values: valueMatch?.values || [],
-        ...(countMatch?.counts && { counts: countMatch.counts }),
-      };
+    const filtersWithValues = defaultFilters
+      .filter((filter: any) => filterDimensions.includes(filter.dimension)) // Only include selected dimensions
+      .map((filter: any) => {
+        const valueMatch = dimensionValuesMap.find((d) => d.dimension === filter.dimension);
+        const countMatch = dateRangeCountsMap.find((d) => d.dimension === filter.dimension);
+        return {
+          ...filter,
+          title: filter.name || filter.title || filter.dimension,
+          values: valueMatch?.values || [],
+          ...(countMatch?.counts && { counts: countMatch.counts }),
+        };
+      })
+      .sort((a: any, b : any) => {
+        // Sort according to the order in filterDimensions array
+        const indexA = filterDimensions.indexOf(a.dimension);
+        const indexB = filterDimensions.indexOf(b.dimension);
+        return indexA - indexB;
     });
 
     // Process filters
