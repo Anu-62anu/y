@@ -51,6 +51,7 @@ interface LeftPanelProps {
   sliderValues: Record<string, number>;
   setSliderValues: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   selectedMeasure: string;
+  filterColumnOrder: string[];
 }
 
 export default function LeftPanel({
@@ -97,7 +98,8 @@ export default function LeftPanel({
   setChartViewStatus,
   sliderValues,
   setSliderValues,
-  selectedMeasure
+  selectedMeasure,
+  filterColumnOrder,
 }: LeftPanelProps) {
   const filterSummary = defaultFilters
     .filter(
@@ -206,6 +208,7 @@ export default function LeftPanel({
             setSliderValues={setSliderValues}
             filterSummary={filterSummary}
             selectedMeasure={selectedMeasure}
+            filterColumnOrder={filterColumnOrder}
           />
         )}
       </div>
