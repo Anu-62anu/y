@@ -9,7 +9,6 @@ import {
   processCleanedFilters,
   buildFinalFilters,
   buildFilterParamsMap,
-  buildEmbedUrl
 } from '../filter-utils';
 import { processDateFilters, extractDateFilterCounts } from '../date-utils';
 import { processChatInput } from '../chat-handler';
@@ -32,12 +31,115 @@ import {
   buildVouchersResponse
 } from '../response-builder';
 
+import crypto from 'crypto';
+
 function getDashboardConfig() {
   const configString = process.env.PURCHASE_ORDER_CONFIG;
   if (!configString) {
     throw new Error('VOUCHERS_CONFIG not found in environment variables');
   }
   return JSON.parse(configString);
+}
+
+interface SSOParams {
+  nonce: string;
+  time: number;
+  session_length: number;
+  external_user_id: string;
+  permissions: string[];
+  models: string[];
+  group_ids?: number[];
+  external_group_id?: string;
+  user_attributes?: Record<string, any>;
+  access_filters: Record<string, any>;
+}
+
+// Function to generate Looker SSO embed URL
+function generateSSOEmbedUrl(
+  dashboardId: string,
+  filterParams: Record<string, string>,
+  userId: string = process.env.LOOKER_EMBED_USER_ID || 'default_user',
+): string {
+  const host = process.env.LOOKER_EMBED_HOST;
+  const secret = process.env.LOOKER_EMBED_SECRET;
+  const embedDomain = process.env.EMBED_DOMAIN!;
+  if (!host || !secret) {
+    throw new Error('Missing LOOKER_EMBED_HOST or LOOKER_EMBED_SECRET environment variables');
+  }
+
+
+  const nonce = crypto.randomBytes(16).toString('base64');
+  const time = Math.floor(Date.now() / 1000);
+  const session_length = 3600; // 1 hour session
+
+  const ssoParams: SSOParams = {
+    nonce,
+    time,
+    session_length,
+    external_user_id: userId,
+    permissions: ['access_data', 'see_looks', 'see_user_dashboards'],
+    models: ['supply_chain'], // Updated to match your working URL
+    group_ids: [], // Optional: Add group IDs if needed
+    external_group_id: 'group1', // Optional: External group ID
+    user_attributes: {}, // Optional: Add user attributes
+    access_filters: {}, // Optional: Add access filters
+  };
+
+  const path = `/embed/dashboards/${dashboardId}`;
+  const urlParams = new URLSearchParams({
+    nonce: encodeURIComponent(ssoParams.nonce),
+    time: ssoParams.time.toString(),
+    session_length: ssoParams.session_length.toString(),
+    external_user_id: encodeURIComponent(ssoParams.external_user_id),
+    permissions: encodeURIComponent(ssoParams.permissions.join(',')),
+    models: encodeURIComponent(ssoParams.models.join(',')),
+    access_filters: encodeURIComponent(JSON.stringify(ssoParams.access_filters)),
+    embed_domain: encodeURIComponent(embedDomain), // Add embed_domain explicitly
+    allow_login_screen: 'true',
+  });
+
+  if (ssoParams.group_ids?.length) {
+    urlParams.set('group_ids', encodeURIComponent(ssoParams.group_ids.join(',')));
+  }
+  if (ssoParams.external_group_id) {
+    urlParams.set('external_group_id', encodeURIComponent(ssoParams.external_group_id));
+  }
+  if (ssoParams.user_attributes && Object.keys(ssoParams.user_attributes).length) {
+    urlParams.set('user_attributes', encodeURIComponent(JSON.stringify(ssoParams.user_attributes)));
+  }
+  if (Object.keys(filterParams).length) {
+    Object.entries(filterParams).forEach(([key, value]) => {
+      urlParams.set(key, value);
+    });
+  }
+
+  const stringToSign = [
+    host,
+    path,
+    ssoParams.nonce,
+    ssoParams.time.toString(),
+    ssoParams.session_length.toString(),
+    ssoParams.external_user_id,
+    ssoParams.permissions.join(','),
+    ssoParams.models.join(','),
+    ssoParams.group_ids?.join(',') || '',
+    ssoParams.external_group_id || '',
+    JSON.stringify(ssoParams.user_attributes || {}),
+    JSON.stringify(ssoParams.access_filters),
+  ].join('\n');
+
+  const signature = crypto
+    .createHmac('sha1', secret)
+    .update(stringToSign)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=/g, '');
+
+  urlParams.set('signature', encodeURIComponent(signature));
+ 
+
+  return `https://${host}${path}?${urlParams.toString()}`;
 }
 
 export async function POST(request: Request) {
@@ -194,11 +296,7 @@ export async function POST(request: Request) {
     console.log('Filter params map:', filterParamsMap);
 
     // Build embed URL
-    const embedUrl = buildEmbedUrl(
-      process.env.LOOKER_EMBED_BASE_URL!,
-      currentDashboardId,
-      filterParamsMap
-    );
+    const embedUrl = generateSSOEmbedUrl(currentDashboardId, filterParamsMap);
 
     console.log('Embed URL:', embedUrl);
 
