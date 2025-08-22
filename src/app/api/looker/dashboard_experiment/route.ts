@@ -47,8 +47,6 @@ export async function POST(request: Request) {
     const { searchParams } = new URL(request.url);
     logRequestInfo(searchParams, request.url);
 
-    
-
     const config = getDashboardConfig();
     const dashboardService = new DashboardService(sdk, config);
     
