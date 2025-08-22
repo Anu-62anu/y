@@ -21,6 +21,7 @@ interface FilterSectionProps {
   sliderValues: Record<string, number>;
   setSliderValues: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   filterSummary: { title: string; value: string }[];
+  filterColumnOrder: string[];
   selectedMeasure: string;
 }
 
@@ -83,6 +84,7 @@ export default function FilterSection({
   setSliderValues,
   filterSummary,
   selectedMeasure,
+  filterColumnOrder,
 }: FilterSectionProps) {
 
   // Handle filter value change
@@ -207,9 +209,11 @@ export default function FilterSection({
       {/* Scrollable Filter Content */}
       <div className="filter-scroll-container">
         {defaultFilters &&
-          defaultFilters
-            .filter((filter) => selectedFilterColumns.includes(filter.dimension))
-            .map((filter) => {
+          filterColumnOrder  // Use the ordered array instead
+            .filter((dimension: any) => selectedFilterColumns.includes(dimension))
+            .map((dimension: any) => {
+              const filter = defaultFilters.find(f => f.dimension === dimension);
+              if (!filter) return null;
               const isDateField = filter.title.toLowerCase().includes("date");
               const isRangeMode = dateRangeStatus[filter.dimension] || false;
               const selectedValues = selectedFilterValues[filter.name] || [];
