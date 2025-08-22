@@ -1,7 +1,7 @@
 "use client";
 import ChatPanel, { ChatMessage } from "./ChatPanel";
 import FilterSection from "./FilterSection";
-import AISummaryPanel from "./AISummaryPanel"; // Import your existing AISummaryPanel
+import AISummaryPanel from "./AISummaryPanel"; 
 import "./styling.css";
 
 interface LeftPanelProps {
