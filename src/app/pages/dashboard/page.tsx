@@ -1,41 +1,57 @@
 "use client";
 import { getEmbedSDK } from "@looker/embed-sdk";
 import { useEffect, useState, useRef } from "react";
-import "../styling.css";
+import { useSearchParams } from "next/navigation";
+import "../../components/styling.css";
 
 // Component imports
-import Header from '../Header';
-import SaveAsModal from '../SaveAsModal';
-import LeftPanel from '../leftpanel';
-import RightPanel from '../RightPanel';
-import ViewModePanel from '../ViewModePanel';
-import { ChatMessage } from "../ChatPanel";
-import { useResizer } from '../Resizing';
+import Header from "../../components/Header";
+import SaveAsModal from "../../components/SaveAsModal";
+import LeftPanel from "../../components/leftpanel";
+import RightPanel from "../../components/RightPanel";
+import ViewModePanel from "../../components/ViewModePanel";
+import { ChatMessage } from "../../components/ChatPanel";
+import { useResizer } from "../../components/Resizing"; 
 
 const apiBasePath = process.env.NEXT_PUBLIC_API_BASE_PATH;
 const IS_EMBED = process.env.NEXT_PUBLIC_EMBED === "true";
 console.log('is_embed, ', IS_EMBED, ' embed is ', process.env.NEXT_PUBLIC_EMBED);
 
-const getVoucherMeasureOptions = () => {
+function getMeasureOptions(dashboard: string) {
   try {
-    const envOptions = process.env.NEXT_PUBLIC_PURCHASE_ORDER_OPTIONS;
+    const map: Record<string, string | undefined> = {
+      vouchers: process.env.NEXT_PUBLIC_VOUCHER_OPTIONS,
+      purchase_order: process.env.NEXT_PUBLIC_PURCHASE_ORDER_OPTIONS,
+      match_exceptions: process.env.NEXT_PUBLIC_MATCH_EXCEPTIONS_OPTIONS,
+      item: process.env.NEXT_PUBLIC_ITEM_OPTIONS,
+      dashboard_experiment: process.env.NEXT_PUBLIC_DASHBOARD_EXPERIMENT_OPTIONS,
+    };
+    const envOptions = map[dashboard];
+     if (!envOptions) {
+      console.warn(`No env config found for dashboard: ${dashboard}`);
+      return null;
+    }
     if (envOptions) {
       return JSON.parse(envOptions);
     }
   } catch (error) {
-    console.error('Error parsing VOUCHER_MEASURE_OPTIONS from environment:', error);
+    console.error('Error parsing measure options from environment:', error);
   }
 };
 
-const PURCHASE_ORDER_OPTIONS = getVoucherMeasureOptions();
+export default function DashboardPage() {
+  const params = useSearchParams();
+  const dashboardType = params.get("dashboard") || "vouchers";
+  const MEASURE_OPTIONS = getMeasureOptions(dashboardType);
 
-export default function PurchaseOrderDashboard() {
+
   // Use the resizer hook
   const { leftPanelWidth, setLeftPanelWidth, handleMouseDown } = useResizer({
     initialWidth: 25,
     minWidth: 20,
     maxWidth: 30
   });
+
   // Dashboard state
   const [lookerDashboardUrl, setLookerDashboardUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -62,7 +78,7 @@ export default function PurchaseOrderDashboard() {
   const [filterNameMap, setFilterNameMap] = useState<Record<string, string>>({});
 
   // Column and measure state
-  const [selectedMeasure, setSelectedMeasure] = useState<string>(PURCHASE_ORDER_OPTIONS.defaultMeasure);
+  const [selectedMeasure, setSelectedMeasure] = useState<string>(MEASURE_OPTIONS.defaultMeasure);
   const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
   const [defaultColumns, setDefaultColumns] = useState<string[]>([]);
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
@@ -128,6 +144,7 @@ export default function PurchaseOrderDashboard() {
   }, [selectedDashboardId]);
 
   // Fetch dashboard data from backend
+  // Fetch dashboard data from backend
   const fetchDashboard = async (
     isUpdate: boolean = false,
     isSave: boolean = false,
@@ -181,8 +198,8 @@ export default function PurchaseOrderDashboard() {
         queryString.set("chat_input", chatInput);
       }
 
-      const response = await fetch(`${apiBasePath}${PURCHASE_ORDER_OPTIONS.endpoint}?${queryString.toString()}`, {
-
+      const url = `/business/dashboard?dashboard=${dashboardType}&${queryString.toString()}`;
+      const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
@@ -199,6 +216,7 @@ export default function PurchaseOrderDashboard() {
         if (data.dateFilterCounts) {
           setDateFilterCounts(data.dateFilterCounts);
         }
+
         if (chatStatus && data.parsedParams) {
           const parsed = data.parsedParams;
           if (parsed.columns) setSelectedColumns(parsed.columns);
@@ -582,7 +600,7 @@ export default function PurchaseOrderDashboard() {
           <ViewModePanel
             selectedMeasure={selectedMeasure}
             setSelectedMeasure={setSelectedMeasure}
-            measureOptions={PURCHASE_ORDER_OPTIONS.measures}
+            measureOptions={MEASURE_OPTIONS.measures}
             defaultColumns={defaultColumns}
             selectedColumns={selectedColumns}
             setSelectedColumns={setSelectedColumns}
@@ -615,12 +633,14 @@ export default function PurchaseOrderDashboard() {
                 onEraseAll={handleEraseAll}
                 chatInputRef={chatInputRef}
                 editIndex={editIndex}
+
                 // AI Summary Props (add these)
                 aiSummary={aiSummary}
                 aiSummaryKey={aiSummaryKey}
                 dashboardOptions={dashboardOptions}
                 currentDashboardId={currentDashboardId}
                 dateFilterCounts={dateFilterCounts}
+
                 // Filter Props
                 IS_EMBED={IS_EMBED}
                 filters={filters}

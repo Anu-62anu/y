@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { sdk, authenticate } from '../sdk-config';
-import { generateDashboardSummary } from '../ai-summary';
-import { DashboardService } from '../dashboardservice';
+import { sdk, authenticate } from '../login/sdk-config';
+import { generateDashboardSummary } from '../AI/ai-summary';
+import { DashboardService } from './dashboardservice';
 import {
   buildNameToDimensionMap,
   createDimensionToNameMap,
@@ -9,34 +9,43 @@ import {
   processCleanedFilters,
   buildFinalFilters,
   buildFilterParamsMap,
-} from '../filter-utils';
-import { processDateFilters, extractDateFilterCounts } from '../date-utils';
-import { processChatInput } from '../chat-handler';
+} from './filter-utils';
+
+import { processDateFilters, extractDateFilterCounts } from './date-utils';
+import { processChatInput } from '../AI/chat-handler';
 import {
   handleDashboardOperations,
   validateMeasure,
   getDashboardFilters,
   getUniqueDimensions,
   getFilterDimensions,
-  getDashboardListForUI
-} from '../dashboard-manager';
+  getDashboardListForUI,
+} from './dashboard-manager';
 import {
   parseCommonRequestParams,
   parseVouchersSpecificParams,
-  logRequestInfo
-} from '../request-parser';
+  logRequestInfo,
+} from './request-parser';
 import {
   buildSuccessResponse,
   buildErrorResponse,
-  buildVouchersResponse
-} from '../response-builder';
+  buildVouchersResponse,
+} from './response-builder';
 import crypto from 'crypto';
 
-function getDashboardConfig() {
-  const configString = process.env.DASHBOARD_EXPERIMENT_CONFIG;
+function getDashboardConfig(type: string) {
+  const map: Record<string, string | undefined> = {
+    vouchers: process.env.VOUCHERS_CONFIG,
+    purchase_order: process.env.PURCHASE_ORDER_CONFIG,
+    match_exceptions: process.env.MATCH_EXCEPTIONS_CONFIG,
+    item: process.env.ITEM_CONFIG,
+    dashboard_experiment: process.env.DASHBOARD_EXPERIMENT_CONFIG,
+  };
+  const configString = map[type];
   if (!configString) {
-    throw new Error('VOUCHERS_CONFIG not found in environment variables');
+    throw new Error(`${type.toUpperCase()}_CONFIG not found in environment variables`);
   }
+  console.log('Using config for ', type, ': ', configString);
   return JSON.parse(configString);
 }
 
@@ -144,17 +153,19 @@ function generateSSOEmbedUrl(
 export async function POST(request: Request) {
   try {
     await authenticate();
-    
     const { searchParams } = new URL(request.url);
+    const type = searchParams.get("dashboard") || "vouchers";
+    searchParams.delete("dashboard");
     logRequestInfo(searchParams, request.url);
 
-    const config = getDashboardConfig();
+    // Configuration constants
+    const config = getDashboardConfig(type);
     const dashboardService = new DashboardService(sdk, config);
-    
+   
     //const dashboard_check = await sdk.ok(sdk.dashboard("ZzTOqHg25BcG9jQwMbOqjC"));
     //const originalDashboardId =  dashboard_check.id!;
     //console.log('original dashboard is ',originalDashboardId);
-    
+   
     // Get configuration from service
     const originalDashboardId = await dashboardService.findDashboardInNestedPath(config.masterDashboardPath,config.originalDashboardName);
     console.log('original dashboard from the code is  ',originalDashboardId);
@@ -163,14 +174,15 @@ export async function POST(request: Request) {
     // const targetFolderId = config.targetFolderId;
     const defaultMeasure = config.defaultMeasure;
     const allowedMeasures = config.allowedMeasures;
+
     // Parse request parameters
     const commonParams = parseCommonRequestParams(
       searchParams,
       originalDashboardId,
       defaultMeasure,
-      []
+      [],
     );
-    
+
     const voucherParams = parseVouchersSpecificParams(searchParams);
 
     // Validate measure
@@ -184,9 +196,9 @@ export async function POST(request: Request) {
     const { default_columns, filterNameMap } = await dashboardService.getDefaultColumnsAndFilterNameMap(
       originalDashboardId
     );
-    
-    const selectedColumns = commonParams.selectedColumns.length > 0 
-      ? commonParams.selectedColumns 
+
+    const selectedColumns = commonParams.selectedColumns.length > 0
+      ? commonParams.selectedColumns
       : default_columns;
 
     // Get original dashboard filters for mapping
@@ -199,7 +211,7 @@ export async function POST(request: Request) {
       voucherParams.chatStatus,
       voucherParams.chatInput,
       nameToDimensionMap,
-      commonParams.filtersFromRequest
+      commonParams.filtersFromRequest,
     );
 
     // Handle dashboard operations (update, save, switch)
@@ -217,15 +229,14 @@ export async function POST(request: Request) {
         dashboardSavedStatus: commonParams.dashboardSavedStatus,
         switchDashboardStatus: commonParams.switchDashboardStatus,
         selectedDashboardId: commonParams.selectedDashboardId,
-        customName: commonParams.customName
-      }
+        customName: commonParams.customName,
+      },
     );
 
     // Get current dashboard filters
     const defaultFilters = await getDashboardFilters(sdk, currentDashboardId);
     const uniqueDimensions = getUniqueDimensions(defaultFilters);
     // const filterDimensions = getFilterDimensions(commonParams.selectedFilterDimensions, uniqueDimensions);
-
     let filterDimensions: string[];
     const rawParams = searchParams.getAll("filterDimensions");
     if (rawParams.length > 0) {
@@ -233,7 +244,7 @@ export async function POST(request: Request) {
     } else {
       filterDimensions = uniqueDimensions;
     }
-    
+
     // Get filter values and date range counts
     const dimensionValuesMap = await dashboardService.getFilterValues(filterDimensions, commonParams.selectedMeasure);
     const dateRangeCountsMap = await dashboardService.getDateRangeCounts(filterDimensions, commonParams.selectedMeasure);
@@ -260,12 +271,12 @@ export async function POST(request: Request) {
 
     // Process filters
     const defaultFilterValues = getDefaultFilterValues(defaultFilters);
-    
+
     // Process date filters first
     const processedDateFilters = processDateFilters(
       commonParams.selectedFilterDimensions,
       updatedFilters,
-      filterNameMap
+      filterNameMap,
     );
 
     // Process all other filters
@@ -273,7 +284,7 @@ export async function POST(request: Request) {
       commonParams.selectedFilterDimensions,
       updatedFilters,
       filterNameMap,
-      nameToDimensionMap
+      nameToDimensionMap,
     );
 
     // Merge date filters with other filters
@@ -283,7 +294,7 @@ export async function POST(request: Request) {
     const finalFilters = buildFinalFilters(
       defaultFilterValues,
       allCleanedFilters,
-      parsedParams
+      parsedParams,
     );
 
     console.log('Final filters:', finalFilters);
@@ -292,12 +303,12 @@ export async function POST(request: Request) {
     const filterParamsMap = buildFilterParamsMap(
       finalFilters,
       dimensionToNameMap,
-      voucherParams.chatStatus
+      voucherParams.chatStatus,
     );
 
     console.log('Filter params map:', filterParamsMap);
 
-    // Build embed URL
+    // Build SSO embed URL
     const embedUrl = generateSSOEmbedUrl(currentDashboardId, filterParamsMap);
 
     console.log('Embed URL:', embedUrl);
@@ -331,7 +342,6 @@ export async function POST(request: Request) {
     );
 
     return buildSuccessResponse(responseData);
-
   } catch (error: any) {
     return buildErrorResponse(error);
   }

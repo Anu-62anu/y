@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import ini from "ini";
 import { IApiSettings, IApiSection } from "@looker/sdk-rtl";
 
-// ✅ Ensure Looker config is correctly loaded
+// Ensure Looker config is correctly loaded
 export const getLookerConfig = (): IApiSettings | null => {
   try {
     const config = ini.parse(readFileSync("./looker.ini", "utf-8")).Looker;
